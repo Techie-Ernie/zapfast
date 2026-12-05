@@ -7914,10 +7914,19 @@ fn context_menu(
         crate::i18n::gettext(view.locale, "Pin message")
     };
     if !matches!(message.content, Content::Revoked) && item(ui, Icon::Pin, &pin_label) {
-        actions.push(Action::SetMessagePinned {
-            chat: chat.clone(),
-            message: message.id.clone(),
-            pinned: !pinned,
+        // Unpinning goes at once; pinning asks for how long first.
+        actions.push(if pinned {
+            Action::SetMessagePinned {
+                chat: chat.clone(),
+                message: message.id.clone(),
+                pinned: false,
+                length: Default::default(),
+            }
+        } else {
+            Action::ShowDialog(Dialog::PinMessage {
+                chat: chat.clone(),
+                message: message.id.clone(),
+            })
         });
     }
     if crate::app::can_select(&message.content)

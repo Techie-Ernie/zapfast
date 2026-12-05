@@ -1008,6 +1008,8 @@ pub enum Command {
         chat: ChatId,
         message: String,
         pinned: bool,
+        /// How long a new pin lasts; an unpin ignores it.
+        length: crate::model::PinLength,
     },
     /// Result of a pin or unpin request.
     MessagePinned {

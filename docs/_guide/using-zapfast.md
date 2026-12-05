@@ -198,7 +198,9 @@ Click **Chats** in the rail, or press Escape, to go back to the chats.
 ## Pinned messages
 
 **Development builds** can pin a message for everyone in the chat. Choose
-**Pin message** in a message's menu; WhatsApp keeps the pin for seven days. A
+**Pin message** in a message's menu, pick **24 hours**, **7 days** (the
+default) or **30 days**, and confirm with **Pin**. To change a pin's length,
+unpin the message and pin it again. A
 chat holds three pins at a time, and ZapFast refuses a fourth instead of
 quietly replacing one. A line under the chat's header shows the newest pin,
 with a small bar at its left marking how many pins there are and which one is

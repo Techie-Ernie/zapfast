@@ -578,6 +578,8 @@ pub struct App {
     pub locked_folder: bool,
     /// The verifier authenticated for this window session, never the code.
     chat_lock_session: Option<String>,
+    /// The length picked in the Pin message dialog.
+    pub pin_length: crate::model::PinLength,
     pub chat_lock_entry: String,
     pub chat_lock_confirm: String,
     pub chat_lock_error: bool,
@@ -1649,6 +1651,7 @@ impl App {
             focus_chat_search: false,
             locked_folder: false,
             chat_lock_session: None,
+            pin_length: Default::default(),
             chat_lock_entry: String::new(),
             chat_lock_confirm: String::new(),
             chat_lock_error: false,
@@ -9243,6 +9246,7 @@ impl App {
                 chat,
                 message,
                 pinned,
+                length,
             } => {
                 // WhatsApp keeps three active pins per chat, and the phone
                 // replaces an existing one when a fourth arrives. Refuse the
@@ -9263,6 +9267,7 @@ impl App {
                         chat,
                         message,
                         pinned,
+                        length,
                     });
                 }
             }
@@ -9275,6 +9280,9 @@ impl App {
                 self.backend.send(Command::SetFavorite(chat, favorite));
             }
             Action::ShowDialog(dialog) => {
+                if matches!(dialog, Dialog::PinMessage { .. }) {
+                    self.pin_length = Default::default();
+                }
                 self.cancel_contact_dialog_request();
                 self.clear_chat_lock_entry();
                 if dialog == Dialog::BlockedContacts {
@@ -20608,6 +20616,7 @@ mod tests {
                 chat: chat.clone(),
                 message: "d".into(),
                 pinned: true,
+                length: Default::default(),
             },
             &ctx,
         );
@@ -20626,6 +20635,7 @@ mod tests {
                 chat,
                 message: "a".into(),
                 pinned: false,
+                length: Default::default(),
             },
             &ctx,
         );
@@ -20635,6 +20645,44 @@ mod tests {
                 Ok(Command::SetMessagePinned { pinned: false, .. })
             ),
             "unpinning always goes through"
+        );
+    }
+
+    #[test]
+    fn the_chosen_pin_length_goes_with_the_pin() {
+        use crate::model::PinLength;
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        let dialog = Dialog::PinMessage {
+            chat: "1@s.whatsapp.net".into(),
+            message: "a".into(),
+        };
+        app.pin_length = PinLength::Day;
+        app.apply(Action::ShowDialog(dialog), &ctx);
+        assert_eq!(app.pin_length, PinLength::Week, "each pin starts at 7 days");
+
+        app.apply(
+            Action::SetMessagePinned {
+                chat: "1@s.whatsapp.net".into(),
+                message: "a".into(),
+                pinned: true,
+                length: PinLength::Month,
+            },
+            &ctx,
+        );
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::SetMessagePinned {
+                pinned: true,
+                length: PinLength::Month,
+                ..
+            })
+        ));
+        assert_eq!(
+            PinLength::ALL.map(PinLength::secs),
+            [86_400, 604_800, 2_592_000]
         );
     }
 
@@ -20732,6 +20780,7 @@ mod tests {
                 chat,
                 message: "d".into(),
                 pinned: true,
+                length: Default::default(),
             },
             &egui::Context::default(),
         );

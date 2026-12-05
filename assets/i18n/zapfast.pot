@@ -3871,3 +3871,15 @@ msgstr ""
 #: src/a11y.rs:362
 msgid "not sent"
 msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Pin"
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "30 days"
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Choose how long the pin lasts. You can unpin it at any time."
+msgstr ""

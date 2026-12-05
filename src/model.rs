@@ -2586,9 +2586,37 @@ pub struct InfoPanel {
     pub view: InfoView,
 }
 
+/// How long a message pinned in a chat stays there: the three lengths
+/// WhatsApp offers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PinLength {
+    Day,
+    #[default]
+    Week,
+    Month,
+}
+
+impl PinLength {
+    pub const ALL: [Self; 3] = [Self::Day, Self::Week, Self::Month];
+
+    pub fn secs(self) -> i64 {
+        const DAY: i64 = 24 * 60 * 60;
+        match self {
+            Self::Day => DAY,
+            Self::Week => 7 * DAY,
+            Self::Month => 30 * DAY,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Dialog {
     Shortcuts,
+    /// Asks how long a message's pin lasts before pinning it.
+    PinMessage {
+        chat: ChatId,
+        message: String,
+    },
     About,
     ConfirmUnlink,
     ConfirmRemoveAccount(AccountId),
@@ -3327,6 +3355,8 @@ pub enum Action {
         chat: ChatId,
         message: String,
         pinned: bool,
+        /// How long a new pin lasts; an unpin ignores it.
+        length: PinLength,
     },
     /// Marks a chat as a favorite, or removes the mark, here and on the phone.
     SetFavorite(ChatId, bool),

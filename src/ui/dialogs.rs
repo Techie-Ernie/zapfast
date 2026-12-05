@@ -44,6 +44,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
                 Dialog::NewChat => 420.0,
                 Dialog::UnlockLockedChats | Dialog::ConfirmLockChat(_) => 380.0,
+                Dialog::PinMessage { .. } => 380.0,
                 Dialog::ConfirmDeleteChat(_) | Dialog::JoinGroup | Dialog::ConfirmStartOver => {
                     380.0
                 }
@@ -104,6 +105,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::NewChat => new_chat(app, ui),
                 Dialog::UnlockLockedChats => unlock_locked_chats(app, ui),
                 Dialog::ConfirmLockChat(id) => confirm_lock_chat(app, ui, &id),
+                Dialog::PinMessage { chat, message } => pin_message(app, ui, &chat, &message),
                 Dialog::ConfirmDeleteChat(id) => confirm_delete_chat(app, ui, &id),
                 Dialog::ConfirmClearChat(id) => confirm_clear_chat(app, ui, &id),
                 Dialog::ExportChat {
@@ -482,6 +484,51 @@ fn confirm_lock_chat(app: &mut App, ui: &mut egui::Ui, id: &str) {
         )
         .clicked()
         {
+            app.actions.push(Action::CloseDialog);
+        }
+    });
+}
+
+/// How long to pin a message for everyone in the chat, as the phone asks.
+fn pin_message(app: &mut App, ui: &mut egui::Ui, chat: &str, message: &str) {
+    use crate::i18n::gettext;
+    use crate::model::PinLength;
+    let palette = app.palette;
+    let locale = app.locale;
+    title(ui, app, &gettext(locale, "Pin message"));
+    theme::paragraph(
+        ui,
+        gettext(
+            locale,
+            "Choose how long the pin lasts. You can unpin it at any time.",
+        ),
+        theme::regular(13.0),
+        palette.secondary,
+    );
+    // An outline of their own: the default circle is lost on the dialog.
+    let widgets = &mut ui.visuals_mut().widgets;
+    for state in [&mut widgets.inactive, &mut widgets.hovered] {
+        state.bg_stroke = Stroke::new(1.5, palette.secondary);
+    }
+    for length in PinLength::ALL {
+        let label = match length {
+            PinLength::Day => gettext(locale, "24 hours"),
+            PinLength::Week => gettext(locale, "7 days"),
+            PinLength::Month => gettext(locale, "30 days"),
+        };
+        ui.radio_value(&mut app.pin_length, length, label.as_ref());
+    }
+    ui.horizontal(|ui| {
+        if theme::pill_button(ui, &palette, &gettext(locale, "Pin"), true).clicked() {
+            app.actions.push(Action::SetMessagePinned {
+                chat: chat.to_owned(),
+                message: message.to_owned(),
+                pinned: true,
+                length: app.pin_length,
+            });
+            app.actions.push(Action::CloseDialog);
+        }
+        if theme::pill_button(ui, &palette, &gettext(locale, "Cancel"), false).clicked() {
             app.actions.push(Action::CloseDialog);
         }
     });
