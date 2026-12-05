@@ -3883,3 +3883,7 @@ msgstr ""
 #: src/ui/dialogs.rs
 msgid "Choose how long the pin lasts. You can unpin it at any time."
 msgstr ""
+
+#: src/ui/call.rs
+msgid "Resize the video"
+msgstr ""

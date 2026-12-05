@@ -16,6 +16,7 @@ use crate::app::{App, CallPerson};
 use crate::calls::{CallOutcome, CallPhase, CallUpdate, PeerAudio, SilenceReason};
 use crate::i18n::{Locale, gettext};
 use crate::model::Action;
+use crate::settings::{CALL_PIP_MAX, CALL_PIP_MIN};
 use crate::theme::{self, Icon, Palette};
 use crate::ui::focus::{Stop, TabStop};
 use crate::ui::widgets;
@@ -34,16 +35,27 @@ const PREVIEW_SHARE: f32 = 0.24;
 /// because the picture is not themed.
 const VIDEO_SCRIM: Color32 = Color32::from_black_alpha(150);
 
-/// The minimised video tile's longest sides, and its least width, which
-/// holds its two buttons.
-const PIP_BOUNDS: Vec2 = vec2(260.0, 220.0);
-const PIP_MIN_WIDTH: f32 = 160.0;
+/// How tall the box the minimised video fits in is, for its width.
+const PIP_TALL: f32 = 220.0 / 260.0;
+/// The corner that resizes it, and how much one `+` or `-` press does.
+const PIP_GRIP: f32 = 28.0;
+const PIP_GROW: f32 = 40.0;
 /// The gap it keeps from the window's corner when first shown.
 const PIP_MARGIN: f32 = 16.0;
 /// The bar along its foot that holds the buttons.
 const PIP_BAR: f32 = 40.0;
 /// How far one arrow press moves it while it has the keyboard.
 const PIP_STEP: f32 = 24.0;
+
+/// The tile's size in a box `width` wide, in a window of `room`: the
+/// picture's own shape, never narrower than its buttons need.
+fn pip_size(width: f32, shape: Vec2, room: Vec2) -> Vec2 {
+    let width = width.clamp(CALL_PIP_MIN, CALL_PIP_MAX);
+    let bounds = vec2(width, width * PIP_TALL).min(room - Vec2::splat(2.0 * PIP_MARGIN));
+    let mut size = fit_inside(Rect::from_min_size(egui::Pos2::ZERO, bounds), shape).size();
+    size.x = size.x.max(CALL_PIP_MIN);
+    size
+}
 
 pub(crate) fn pip_id() -> egui::Id {
     egui::Id::unique("zapfast-call-pip")
@@ -178,8 +190,8 @@ pub fn strip(app: &mut App, ui: &mut egui::Ui) {
 
 /// The picture a video call keeps while the reader is elsewhere: a tile that
 /// starts in the bottom left corner and goes wherever it is dragged, or moved
-/// with the arrow keys while it has the keyboard. Clicking it goes back to
-/// the call.
+/// with the arrow keys while it has the keyboard. Its top right corner (or
+/// `+` and `-`) resizes it. Clicking it goes back to the call.
 pub fn pip(app: &mut App, ctx: &egui::Context) {
     // Dialogs and full-window views have the window to themselves.
     let covered = app.dialog.is_some()
@@ -217,8 +229,7 @@ pub fn pip(app: &mut App, ctx: &egui::Context) {
     let screen = ctx.content_rect();
     let screen = screen.with_min_y(screen.top() + theme::titlebar_inset(ctx));
     let shape = frame.as_deref().map_or(vec2(4.0, 3.0), image_size);
-    let mut size = fit_inside(Rect::from_min_size(screen.min, PIP_BOUNDS), shape).size();
-    size.x = size.x.max(PIP_MIN_WIDTH);
+    let size = pip_size(app.settings.call_pip_width, shape, screen.size());
     let mut corner = egui::pos2(
         screen.left() + PIP_MARGIN,
         screen.bottom() - PIP_MARGIN - size.y,
@@ -230,9 +241,12 @@ pub fn pip(app: &mut App, ctx: &egui::Context) {
     {
         corner.y = composer.top() - PIP_MARGIN - size.y;
     }
-    // Where the reader put it, if they have; kept inside the window.
+    // Where the reader put it, if they have; kept inside the window. Kept as
+    // the bottom left corner, so resizing leaves that where it is.
     let place = pip_id().with("place");
-    let moved: Option<egui::Pos2> = ctx.data(|data| data.get_temp(place));
+    let moved: Option<egui::Pos2> = ctx
+        .data(|data| data.get_temp::<egui::Pos2>(place))
+        .map(|foot| egui::pos2(foot.x, foot.y - size.y));
     let within = |pos: egui::Pos2| {
         egui::pos2(
             pos.x.min(screen.right() - size.x).max(screen.left()),
@@ -256,6 +270,8 @@ pub fn pip(app: &mut App, ctx: &egui::Context) {
                 .on_hover_cursor(egui::CursorIcon::Grab);
 
             let mut shift = response.drag_delta();
+            let mut width = app.settings.call_pip_width;
+            let mut resized = false;
             if response.has_focus() {
                 ui.memory_mut(|memory| {
                     memory.set_focus_lock_filter(
@@ -278,11 +294,52 @@ pub fn pip(app: &mut App, ctx: &egui::Context) {
                             shift += by;
                         }
                     }
+                    for (key, by) in [
+                        (egui::Key::Plus, PIP_GROW),
+                        (egui::Key::Equals, PIP_GROW),
+                        (egui::Key::Minus, -PIP_GROW),
+                    ] {
+                        if input.consume_key(egui::Modifiers::NONE, key) {
+                            width += by;
+                            resized = true;
+                        }
+                    }
                 });
             }
-            if shift != Vec2::ZERO {
-                ui.data_mut(|data| data.insert_temp(place, within(at + shift)));
+            // Over the tile's own drag, so the corner resizes, not moves.
+            let corner = Rect::from_min_size(
+                egui::pos2(rect.right() - PIP_GRIP, rect.top()),
+                Vec2::splat(PIP_GRIP),
+            );
+            let resize = gettext(locale, "Resize the video").into_owned();
+            let grip = ui
+                .interact(corner, pip_id().with("grip"), egui::Sense::drag())
+                .on_hover_cursor(egui::CursorIcon::ResizeNeSw)
+                .on_hover_text(&resize);
+            grip.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, resize.as_str())
+            });
+            let pull = grip.drag_delta();
+            if pull != Vec2::ZERO {
+                // Right and up grow it; the larger of the two leads.
+                let across = pull.x / size.x;
+                let up = -pull.y / size.y;
+                let by = if across.abs() > up.abs() { across } else { up };
+                width *= 1.0 + by;
+                resized = true;
+            }
+            let width = width.clamp(CALL_PIP_MIN, CALL_PIP_MAX);
+            if shift != Vec2::ZERO || grip.drag_started() || resized {
+                let foot = within(at + shift) + vec2(0.0, size.y);
+                ui.data_mut(|data| data.insert_temp(place, foot));
                 ui.ctx().request_repaint();
+            }
+            if resized {
+                app.settings.call_pip_width = width;
+            }
+            // Written once the corner is let go, not on every step of a drag.
+            if grip.drag_stopped() || (resized && !grip.dragged()) {
+                app.actions.push(Action::SettingsChanged);
             }
 
             let round = CornerRadius::same(12);
@@ -329,6 +386,20 @@ pub fn pip(app: &mut App, ctx: &egui::Context) {
                         picture.as_deref(),
                     );
                 }
+            }
+
+            // The grip's three strokes, on a patch that reads over any picture.
+            ui.painter()
+                .rect_filled(corner.shrink(4.0), CornerRadius::same(6), VIDEO_SCRIM);
+            let mark = corner.shrink(8.0);
+            for step in [4.0, 8.0, 12.0] {
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(mark.right() - step, mark.top()),
+                        egui::pos2(mark.right(), mark.top() + step),
+                    ],
+                    egui::Stroke::new(1.5, Color32::WHITE),
+                );
             }
 
             let bar =

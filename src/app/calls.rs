@@ -1087,6 +1087,55 @@ mod tests {
         assert!(app.actions.contains(&Action::ReturnToCall));
     }
 
+    #[test]
+    fn the_minimised_video_is_resized_from_its_corner() {
+        use crate::settings::{CALL_PIP_MAX, CALL_PIP_MIN};
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = app(directory.path());
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let mut video = update(1, CallPhase::Active);
+        video.video = true;
+        app.handle_call_update(video);
+        app.call_surface_hidden = true;
+        pip_frame(&mut app, &ctx, vec![]);
+        let start = pip_frame(&mut app, &ctx, vec![]).unwrap();
+
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let drag = |app: &mut App, from: egui::Pos2, by: egui::Vec2| {
+            let to = from + by;
+            pip_frame(app, &ctx, vec![egui::Event::PointerMoved(from)]);
+            pip_frame(app, &ctx, vec![button(from, true)]);
+            pip_frame(app, &ctx, vec![egui::Event::PointerMoved(to)]);
+            pip_frame(app, &ctx, vec![button(to, false)]);
+            pip_frame(app, &ctx, vec![]).unwrap()
+        };
+
+        let grip = start.right_top() + egui::vec2(-10.0, 10.0);
+        let bigger = drag(&mut app, grip, egui::vec2(130.0, 0.0));
+        assert!(bigger.width() > start.width() + 100.0, "{bigger:?}");
+        assert!((bigger.left() - start.left()).abs() < 1.0);
+        assert!((bigger.bottom() - start.bottom()).abs() < 1.0);
+        assert!(app.actions.contains(&Action::SettingsChanged), "kept");
+        assert!(!app.actions.contains(&Action::ReturnToCall));
+
+        let grip = bigger.right_top() + egui::vec2(-10.0, 10.0);
+        let small = drag(&mut app, grip, egui::vec2(-800.0, 0.0));
+        assert!((small.width() - CALL_PIP_MIN).abs() < 1.0, "{small:?}");
+        assert!((small.bottom() - start.bottom()).abs() < 1.0);
+
+        // No wider than the limit, however far the corner goes.
+        let grip = small.right_top() + egui::vec2(-10.0, 10.0);
+        let large = drag(&mut app, grip, egui::vec2(5000.0, 0.0));
+        assert!(large.width() <= CALL_PIP_MAX + 1.0, "{large:?}");
+        assert!(app.settings.call_pip_width <= CALL_PIP_MAX);
+    }
+
     /// A group member's picture stays on their tile while their video runs, and goes when it
     /// stops; it never stands in for a one-to-one peer's.
     #[test]

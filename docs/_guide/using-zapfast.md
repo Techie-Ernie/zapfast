@@ -610,7 +610,8 @@ keeps running, and you can read and write in any chat meanwhile. A voice call
 waits in a strip at the bottom of the window with **Return to the call** and a
 hang-up button. A video call shrinks to a small picture in the bottom left
 corner: drag it anywhere in the window (or reach it with Tab and use the arrow
-keys), click it to return, or hang up with its button. The strip stands in for
+keys), drag its top right corner (or press `+` and `-`) to resize it, click it
+to return, or hang up with its button. ZapFast remembers the size. The strip stands in for
 it for a locked chat's call and while another account is on screen, and a
 dialog or full-window picture covers it until closed.
 Escape does the same, and leaves full screen first. Only hanging up ends a

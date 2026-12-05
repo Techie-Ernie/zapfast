@@ -415,6 +415,11 @@ pub enum NotificationSound {
     Custom(std::path::PathBuf),
 }
 
+/// The minimised video call's box at first, and the widths it can be given.
+pub const CALL_PIP_WIDTH: f32 = 260.0;
+pub const CALL_PIP_MIN: f32 = 160.0;
+pub const CALL_PIP_MAX: f32 = 640.0;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -453,6 +458,9 @@ pub struct Settings {
     /// egui zoom factor.
     pub zoom: f32,
     pub sidebar_width: f32,
+    /// The room the minimised video call's picture was last given, as the
+    /// width of the box it fits in.
+    pub call_pip_width: f32,
     /// Width of the search pane beside the open chat.
     pub search_pane_width: f32,
     /// Width of the info panel beside the open chat.
@@ -575,6 +583,7 @@ impl Default for Settings {
             system_theme_cache: None,
             zoom: 1.0,
             sidebar_width: 300.0,
+            call_pip_width: CALL_PIP_WIDTH,
             search_pane_width: 380.0,
             info_pane_width: 380.0,
             enter_sends: true,
