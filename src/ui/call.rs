@@ -216,9 +216,7 @@ pub fn pip(app: &mut App, ctx: &egui::Context) {
 
     let screen = ctx.content_rect();
     let screen = screen.with_min_y(screen.top() + theme::titlebar_inset(ctx));
-    let shape = frame
-        .as_deref()
-        .map_or(vec2(4.0, 3.0), |image| image_size(image));
+    let shape = frame.as_deref().map_or(vec2(4.0, 3.0), image_size);
     let mut size = fit_inside(Rect::from_min_size(screen.min, PIP_BOUNDS), shape).size();
     size.x = size.x.max(PIP_MIN_WIDTH);
     let corner = egui::pos2(
