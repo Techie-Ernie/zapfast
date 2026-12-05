@@ -11,6 +11,10 @@ pub use fastframe_update::{
 };
 use fastframe_update::{MacConfig, ReqwestTransport, UpdateConfig};
 
+/// Off in this modified copy. [`CONFIG`] names the original project's
+/// releases, so updating would replace these changes with the original.
+pub const SELF_UPDATE: bool = false;
+
 /// ZapFast's releases and the names its installations have had.
 pub const CONFIG: UpdateConfig = UpdateConfig {
     // Cask and bundle names from before the rename. This also accepts

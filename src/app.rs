@@ -7115,7 +7115,8 @@ impl App {
         self.toasts.retain(|toast| {
             toast.kind == ToastKind::Error || toast.created.elapsed() < INFO_TOAST_LIFETIME
         });
-        if self.settings.check_for_updates
+        if crate::updates::SELF_UPDATE
+            && self.settings.check_for_updates
             && !self.backend.is_offline()
             && self
                 .last_update_check
@@ -20688,6 +20689,30 @@ mod tests {
         app.apply(Action::SetColorScheme(ColorScheme::WhatsApp), &ctx);
         assert_eq!(app.settings.theme, ThemeChoice::System);
         assert!(!app.palette.vibrant());
+    }
+
+    #[test]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn turning_translucency_on_or_off_replaces_the_window() {
+        use crate::settings::{ColorScheme, CustomColors};
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.apply(Action::SetColorScheme(ColorScheme::Custom), &ctx);
+        app.match_window_transparency(&ctx, false);
+        assert!(!app.reopen, "an opaque window already suits opaque colours");
+
+        let mut colors = CustomColors::base(true);
+        colors.translucent = true;
+        app.apply(Action::SetCustomColors(colors.clone()), &ctx);
+        app.match_window_transparency(&ctx, false);
+        assert!(app.reopen);
+
+        // Once the new window is transparent, the slider leaves it be.
+        app.reopen = false;
+        colors.opacity = 60;
+        app.apply(Action::SetCustomColors(colors), &ctx);
+        app.match_window_transparency(&ctx, true);
+        assert!(!app.reopen);
     }
 
     #[test]
