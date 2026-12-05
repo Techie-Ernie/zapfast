@@ -3887,3 +3887,7 @@ msgstr ""
 #: src/ui/call.rs
 msgid "Resize the video"
 msgstr ""
+
+#: src/ui/call.rs
+msgid "Open in new window"
+msgstr ""

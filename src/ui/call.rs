@@ -210,21 +210,7 @@ pub fn pip(app: &mut App, ctx: &egui::Context) {
     let peer = app.call_name();
     let picture = app.call_avatar();
 
-    // A one-to-one peer's picture, or in a group the first member (by id, so
-    // it does not jump between them) who is sending one.
-    let member = app.call_member_frames.keys().min().cloned();
-    let (frame, member) = if call.group.is_some() {
-        let frame = member
-            .as_ref()
-            .and_then(|member| app.call_member_frames.get(member).cloned());
-        (frame, member)
-    } else {
-        let frame = call
-            .remote_video
-            .then(|| app.call_remote_frame.clone())
-            .flatten();
-        (frame, None)
-    };
+    let (frame, member) = tile_picture(app, &call);
 
     let screen = ctx.content_rect();
     let screen = screen.with_min_y(screen.top() + theme::titlebar_inset(ctx));
@@ -347,23 +333,7 @@ pub fn pip(app: &mut App, ctx: &egui::Context) {
                 .add(palette.bubble_shadow().as_shape(rect, round));
             ui.painter().rect_filled(rect, round, tile_fill(&palette));
             if let Some(image) = &frame {
-                let kept = match &member {
-                    Some(member) => {
-                        let mut kept = app.call_member_textures.remove(member);
-                        let name = format!("zapfast-call-member-{member}");
-                        let texture = call_texture(ui, &mut kept, &name, image);
-                        if let Some(kept) = kept {
-                            app.call_member_textures.insert(member.clone(), kept);
-                        }
-                        texture
-                    }
-                    None => call_texture(
-                        ui,
-                        &mut app.call_remote_texture,
-                        "zapfast-call-remote",
-                        image,
-                    ),
-                };
+                let kept = picture_texture(ui, app, member.as_deref(), image);
                 egui::Image::new((kept, rect.size()))
                     .uv(cover_uv(image_size(image), rect.size()))
                     .corner_radius(round)
@@ -387,6 +357,26 @@ pub fn pip(app: &mut App, ctx: &egui::Context) {
                     );
                 }
             }
+
+            // Into a window of its own, from the corner across from the grip.
+            let out = gettext(locale, "Open in new window").into_owned();
+            let at = Rect::from_min_size(rect.min, Vec2::splat(PIP_GRIP));
+            ui.painter()
+                .rect_filled(at.shrink(2.0), CornerRadius::same(6), VIDEO_SCRIM);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
+                if theme::icon_button(
+                    ui,
+                    Icon::ExternalLink,
+                    14.0,
+                    Color32::from_white_alpha(200),
+                    Color32::WHITE,
+                    &out,
+                )
+                .clicked()
+                {
+                    app.actions.push(Action::PopOutCall);
+                }
+            });
 
             // The grip's three strokes, on a patch that reads over any picture.
             ui.painter()
@@ -458,6 +448,203 @@ pub fn pip(app: &mut App, ctx: &egui::Context) {
                 app.actions.push(Action::ReturnToCall);
             }
         });
+}
+
+pub(crate) fn popout_id() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("zapfast-call-window")
+}
+
+/// A video call's own window: the other side's picture, ours in the corner,
+/// and the controls. Closing it puts the call back in the main window.
+///
+/// Drawn as part of the main window's frame, so on Wayland it only updates
+/// while the main window is on screen too.
+pub fn popout(app: &mut App, ctx: &egui::Context) {
+    if !app.call_popout || !app.call_video_here() {
+        return;
+    }
+    let Some(call) = app.call.clone() else {
+        return;
+    };
+    let peer = app.call_name();
+    let builder = egui::ViewportBuilder::default()
+        .with_title(peer.clone())
+        .with_app_id(fastframe_desktop::desktop_entry("zapfast"))
+        .with_inner_size([480.0, 360.0])
+        .with_min_inner_size([320.0, 240.0]);
+    ctx.show_viewport_immediate(popout_id(), builder, |ui, class| {
+        popout_contents(ui, app, &call, &peer);
+        // A backend without more windows embeds this one in the main one,
+        // where there is no close request to read.
+        if class != egui::ViewportClass::EmbeddedWindow
+            && ui.input(|input| input.viewport().close_requested())
+        {
+            app.actions.push(Action::CloseCallPopout);
+        }
+    });
+}
+
+fn popout_contents(ui: &mut egui::Ui, app: &mut App, call: &CallUpdate, peer: &str) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let screen = ui.max_rect();
+    ui.painter().rect_filled(screen, 0.0, Color32::BLACK);
+    let (frame, member) = tile_picture(app, call);
+    if let Some(image) = &frame {
+        let at = fit_inside(screen, image_size(image));
+        let texture = picture_texture(ui, app, member.as_deref(), image);
+        egui::Image::new((texture, at.size())).paint_at(ui, at);
+    } else {
+        let size = (screen.height() * 0.3).clamp(64.0, 140.0);
+        let face = Rect::from_center_size(screen.center(), Vec2::splat(size));
+        if call.group.as_ref().is_some_and(|group| group.link) {
+            paint_link_avatar(ui, &palette, face);
+        } else {
+            let picture = app.call_avatar();
+            widgets::paint_avatar(ui, &palette, face, peer, &call.chat, picture.as_deref());
+        }
+    }
+    let area = screen.shrink(12.0);
+    // Ours, in the top corner, below nothing: this window has no buttons there.
+    own_preview(ui, app, call, &palette, area.translate(vec2(0.0, -48.0)));
+    ui.painter().text(
+        area.left_top(),
+        egui::Align2::LEFT_TOP,
+        status(locale, call),
+        theme::medium(13.0),
+        Color32::WHITE,
+    );
+
+    const BUTTONS: f32 = 4.0;
+    let row = Rect::from_min_max(egui::pos2(area.left(), area.bottom() - CONTROL), area.max);
+    let width = BUTTONS * CONTROL + (BUTTONS - 1.0) * CONTROL_GAP;
+    ui.painter().rect_filled(
+        Rect::from_center_size(row.center(), vec2(width + 24.0, CONTROL + 16.0)),
+        CornerRadius::same((CONTROL / 2.0) as u8 + 8),
+        palette.panel.gamma_multiply(0.92),
+    );
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(row)
+            .layout(Layout::left_to_right(Align::Center)),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = CONTROL_GAP;
+            ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
+            let connected = call.phase.is_connected();
+            let (icon, tip, fill, tint) = if call.muted {
+                (
+                    Icon::MicOff,
+                    gettext(locale, "Unmute"),
+                    palette.text,
+                    palette.window,
+                )
+            } else {
+                (
+                    Icon::Mic,
+                    gettext(locale, "Mute"),
+                    palette.surface_active,
+                    palette.text,
+                )
+            };
+            if control(ui, icon, fill, tint, &tip, connected).clicked() {
+                app.actions.push(Action::SetCallMuted(!call.muted));
+            }
+            let (icon, tip, fill, tint) = if call.camera_on {
+                (
+                    Icon::Video,
+                    gettext(locale, "Turn the camera off"),
+                    palette.surface_active,
+                    palette.text,
+                )
+            } else {
+                (
+                    Icon::VideoOff,
+                    gettext(locale, "Turn the camera on"),
+                    palette.text,
+                    palette.window,
+                )
+            };
+            if control(ui, icon, fill, tint, &tip, connected).clicked() {
+                app.actions.push(Action::SetCallCamera(!call.camera_on));
+            }
+            let back = gettext(locale, "Return to the call");
+            if control(
+                ui,
+                Icon::Maximize,
+                palette.surface_active,
+                palette.text,
+                &back,
+                true,
+            )
+            .clicked()
+            {
+                app.actions.push(Action::ReturnToCall);
+                ui.ctx()
+                    .send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
+            }
+            let hang_up = gettext(locale, "Hang up");
+            if control(
+                ui,
+                Icon::PhoneOff,
+                palette.danger,
+                Color32::WHITE,
+                &hang_up,
+                true,
+            )
+            .clicked()
+            {
+                app.actions.push(Action::HangupCall);
+            }
+        },
+    );
+}
+
+/// The picture shown away from the call screen: a one-to-one peer's, or in a
+/// group the first member's (by id, so it does not jump between them) who is
+/// sending one.
+fn tile_picture(
+    app: &App,
+    call: &CallUpdate,
+) -> (Option<std::sync::Arc<egui::ColorImage>>, Option<String>) {
+    if call.group.is_some() {
+        let member = app.call_member_frames.keys().min().cloned();
+        let frame = member
+            .as_ref()
+            .and_then(|member| app.call_member_frames.get(member).cloned());
+        (frame, member)
+    } else {
+        let frame = call
+            .remote_video
+            .then(|| app.call_remote_frame.clone())
+            .flatten();
+        (frame, None)
+    }
+}
+
+/// [`call_texture`] for the picture [`tile_picture`] chose.
+fn picture_texture(
+    ui: &egui::Ui,
+    app: &mut App,
+    member: Option<&str>,
+    image: &std::sync::Arc<egui::ColorImage>,
+) -> egui::TextureId {
+    match member {
+        Some(member) => {
+            let mut kept = app.call_member_textures.remove(member);
+            let name = format!("zapfast-call-member-{member}");
+            let texture = call_texture(ui, &mut kept, &name, image);
+            if let Some(kept) = kept {
+                app.call_member_textures.insert(member.to_owned(), kept);
+            }
+            texture
+        }
+        None => call_texture(
+            ui,
+            &mut app.call_remote_texture,
+            "zapfast-call-remote",
+            image,
+        ),
+    }
 }
 
 /// A call that is up, coming up, or just over.
@@ -617,6 +804,7 @@ fn corner_buttons(
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let popping = call.video && app.call_video_here();
                 let (icon, tip) = if app.call_fullscreen {
                     (Icon::Minimize, gettext(locale, "Exit full screen"))
                 } else {
@@ -624,6 +812,21 @@ fn corner_buttons(
                 };
                 if theme::icon_button(ui, icon, 18.0, corner_tint, corner_hover, &tip).clicked() {
                     app.actions.push(Action::ToggleCallFullscreen);
+                }
+                if popping {
+                    let out = gettext(locale, "Open in new window");
+                    if theme::icon_button(
+                        ui,
+                        Icon::ExternalLink,
+                        18.0,
+                        corner_tint,
+                        corner_hover,
+                        &out,
+                    )
+                    .clicked()
+                    {
+                        app.actions.push(Action::PopOutCall);
+                    }
                 }
             });
         });

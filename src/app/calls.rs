@@ -57,17 +57,21 @@ impl App {
             && !self.call_surface_hidden
     }
 
-    /// Whether the call the reader stepped away from keeps its picture in a
-    /// floating tile rather than the strip: a video call that is up, on the
-    /// account on screen (the only one frames reach), and not hidden by a
-    /// locked chat. A dialog or full-window view takes the tile's place.
-    pub fn call_minimised_video(&self) -> bool {
-        self.call_surface_hidden
-            && self.call.as_ref().is_some_and(|call| {
-                call.video && call.phase.is_live() && call.phase != CallPhase::Incoming
-            })
-            && self.call_account.as_ref() == Some(&self.account().id)
+    /// Whether there are call pictures that may be shown away from the call
+    /// screen: a video call that is up, on the account on screen (the only
+    /// one frames reach), and not hidden by a locked chat.
+    pub fn call_video_here(&self) -> bool {
+        self.call.as_ref().is_some_and(|call| {
+            call.video && call.phase.is_live() && call.phase != CallPhase::Incoming
+        }) && self.call_account.as_ref() == Some(&self.account().id)
             && !self.call_is_private()
+    }
+
+    /// Whether the call the reader stepped away from keeps its picture in a
+    /// floating tile rather than the strip. A dialog or full-window view
+    /// takes the tile's place, and so does the call's own window.
+    pub fn call_minimised_video(&self) -> bool {
+        self.call_surface_hidden && !self.call_popout && self.call_video_here()
     }
 
     /// Whether this chat of the account on screen has the live call, which is
@@ -465,6 +469,7 @@ impl App {
             }
         }
         self.call_account = None;
+        self.call_popout = false;
         self.call_surface_until = None;
         self.call_placed = None;
         self.call_rings = None;
@@ -678,6 +683,11 @@ impl App {
             }
             self.handle_call_update(call.not_placed());
         }
+        // The call's own window goes when there is nothing it may show, and
+        // stays gone: it comes back only when asked for.
+        if self.call_popout && (self.app_lock.is_locked() || !self.call_video_here()) {
+            self.call_popout = false;
+        }
         // Full screen belongs to the call surface while the reader is looking
         // at it: however the surface was put aside, the window comes back.
         if self.call_fullscreen && !self.call_surface_open() {
@@ -744,11 +754,20 @@ impl App {
             Action::ReturnToCall if self.call.is_some() => {
                 if !self.call_is_private() {
                     self.call_surface_hidden = false;
+                    self.call_popout = false;
                 } else if self.call_account.as_ref() == Some(&self.account().id) {
                     self.apply(Action::OpenLockedFolder, ctx);
                 }
             }
             Action::ReturnToCall => {}
+            Action::PopOutCall => {
+                if self.call_video_here() {
+                    self.call_popout = true;
+                    // The main window goes back to the chats.
+                    self.call_surface_hidden = true;
+                }
+            }
+            Action::CloseCallPopout => self.call_popout = false,
             Action::ToggleCallFullscreen => {
                 if self.call.is_some() {
                     let fullscreen = !self.call_fullscreen;
@@ -1134,6 +1153,50 @@ mod tests {
         let large = drag(&mut app, grip, egui::vec2(5000.0, 0.0));
         assert!(large.width() <= CALL_PIP_MAX + 1.0, "{large:?}");
         assert!(app.settings.call_pip_width <= CALL_PIP_MAX);
+    }
+
+    #[test]
+    fn a_video_call_moves_to_its_own_window_and_back() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = app(directory.path());
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let mut video = update(1, CallPhase::Active);
+        video.video = true;
+        app.handle_call_update(video.clone());
+
+        app.apply(Action::PopOutCall, &ctx);
+        assert!(app.call_popout);
+        assert!(app.call_surface_hidden, "the main window has the chats");
+        assert!(!app.call_minimised_video(), "no tile beside the window");
+
+        app.apply(Action::CloseCallPopout, &ctx);
+        assert!(
+            app.call_minimised_video(),
+            "closing it brings the tile back"
+        );
+
+        app.apply(Action::PopOutCall, &ctx);
+        app.apply(Action::ReturnToCall, &ctx);
+        assert!(!app.call_popout && !app.call_surface_hidden);
+
+        // A locked chat's call may not be shown, and the window stays shut.
+        app.apply(Action::PopOutCall, &ctx);
+        app.chats[0].locked = true;
+        app.tick_call(&ctx);
+        assert!(!app.call_popout);
+        app.chats[0].locked = false;
+
+        app.apply(Action::PopOutCall, &ctx);
+        app.apply(Action::HangupCall, &ctx);
+        assert!(!app.call_popout, "it goes with the call");
+
+        // A voice call has no pictures to move.
+        video.video = false;
+        video.generation = 2;
+        app.handle_call_update(video);
+        app.apply(Action::PopOutCall, &ctx);
+        assert!(!app.call_popout);
     }
 
     /// A group member's picture stays on their tile while their video runs, and goes when it

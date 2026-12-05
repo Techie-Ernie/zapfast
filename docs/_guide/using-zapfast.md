@@ -614,6 +614,12 @@ keys), drag its top right corner (or press `+` and `-`) to resize it, click it
 to return, or hang up with its button. ZapFast remembers the size. The strip stands in for
 it for a locked chat's call and while another account is on screen, and a
 dialog or full-window picture covers it until closed.
+
+**Open in new window**, on the call screen and in the small picture's top left
+corner, moves a video call into a window of its own with mute, camera, return
+and hang-up buttons. Closing that window brings the small picture back and the
+call goes on. On Wayland the new window updates only while ZapFast's main
+window is on screen too (on a visible workspace, not minimised).
 Escape does the same, and leaves full screen first. Only hanging up ends a
 call; closing the window to the tray keeps it running. A call you hang up or
 decline leaves the screen at once; one the other side ends, declines, or

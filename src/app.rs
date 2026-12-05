@@ -880,6 +880,8 @@ pub struct App {
     /// Whether the full call screen is put aside so a chat can be read while
     /// the call runs. The call itself is untouched; a bar offers the way back.
     pub call_surface_hidden: bool,
+    /// Whether the video call's pictures are in a window of their own.
+    pub call_popout: bool,
     /// Whether the call surface has taken the whole screen. A window state:
     /// leaving it never touches the call, and a call that ends puts the
     /// window back itself.
@@ -1790,6 +1792,7 @@ impl App {
             call_devices: crate::calls::DeviceList::default(),
             call_devices_open: false,
             call_surface_hidden: false,
+            call_popout: false,
             call_fullscreen: false,
             call_notified: None,
             call_rings: None,
@@ -7653,6 +7656,8 @@ impl App {
             | Action::SetCallCameraDevice(_)
             | Action::LeaveCallSurface
             | Action::ReturnToCall
+            | Action::PopOutCall
+            | Action::CloseCallPopout
             | Action::ToggleCallFullscreen => {}
             Action::PickCall { chat, message } => {
                 self.new_call = false;

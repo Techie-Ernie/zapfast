@@ -2904,6 +2904,10 @@ pub enum Action {
     LeaveCallSurface,
     /// Opens the full call screen again.
     ReturnToCall,
+    /// Moves a video call's pictures into a window of their own.
+    PopOutCall,
+    /// Closes that window; the call carries on.
+    CloseCallPopout,
     /// Takes the call surface full screen, or leaves full screen again. The window moves; the call
     /// does not.
     ToggleCallFullscreen,

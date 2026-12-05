@@ -117,6 +117,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     // A video call's picture floats over the view, placed once the composer
     // has said where it is, and before Tab's order is settled.
     call::pip(app, ctx);
+    call::popout(app, ctx);
     focus::finish(ctx, main_navigation);
     update::show(app, ctx);
     picker::show(app, ctx);

@@ -2804,6 +2804,11 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     });
                 }
             }
+            "call-video-popout" => {
+                call_sample(app, false, true);
+                app.call_surface_hidden = true;
+                app.call_popout = true;
+            }
             "pin-length" => {
                 let chat = app.open_chat.clone().unwrap_or_default();
                 app.dialog = Some(Dialog::PinMessage {
@@ -10104,6 +10109,7 @@ mod tests {
             "call-strip",
             "call-video-minimised",
             "pin-length",
+            "call-video-popout",
             "call-group",
             "call-group-active",
             "call-group-video",
