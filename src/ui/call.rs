@@ -219,10 +219,17 @@ pub fn pip(app: &mut App, ctx: &egui::Context) {
     let shape = frame.as_deref().map_or(vec2(4.0, 3.0), image_size);
     let mut size = fit_inside(Rect::from_min_size(screen.min, PIP_BOUNDS), shape).size();
     size.x = size.x.max(PIP_MIN_WIDTH);
-    let corner = egui::pos2(
+    let mut corner = egui::pos2(
         screen.left() + PIP_MARGIN,
         screen.bottom() - PIP_MARGIN - size.y,
     );
+    // In a narrow window the corner is the composer's: start above it, so
+    // the reader can still type.
+    if let Some(composer) = ctx.data(|data| data.get_temp::<Rect>(crate::ui::composer_rect_id()))
+        && composer.intersects(Rect::from_min_size(corner, size))
+    {
+        corner.y = composer.top() - PIP_MARGIN - size.y;
+    }
     // Where the reader put it, if they have; kept inside the window.
     let place = pip_id().with("place");
     let moved: Option<egui::Pos2> = ctx.data(|data| data.get_temp(place));

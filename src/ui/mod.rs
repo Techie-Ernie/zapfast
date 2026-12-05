@@ -107,15 +107,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         NarrowView::Detail
     });
     let slide = narrow_slide(ctx, view);
-    // A call the reader stepped away from keeps a strip along the bottom, or
-    // a video call a floating tile of its picture.
+    // A call the reader stepped away from keeps a strip along the bottom.
     call::strip(app, ui);
-    call::pip(app, ctx);
     match slide {
         Some(progress) => slide_in(app, ui, list_only, progress),
         None => main_view(app, ui, list_only),
     }
     slide_shield(ctx, narrow, slide.is_some());
+    // A video call's picture floats over the view, placed once the composer
+    // has said where it is, and before Tab's order is settled.
+    call::pip(app, ctx);
     focus::finish(ctx, main_navigation);
     update::show(app, ctx);
     picker::show(app, ctx);
