@@ -1135,7 +1135,6 @@ fn active_emoji(text: &str, start: Option<usize>, cursor: usize) -> Option<(usiz
 struct EmojiSuggestion {
     emoji: &'static str,
     shortcode: String,
-    name: &'static str,
 }
 
 fn emoji_match_score(emoji: &emojis::Emoji, query: &str) -> Option<u8> {
@@ -1169,7 +1168,6 @@ fn emoji_suggestion(emoji: &'static emojis::Emoji) -> EmojiSuggestion {
     EmojiSuggestion {
         emoji: emoji.as_str(),
         shortcode: format!(":{shortcode}:"),
-        name: emoji.name(),
     }
 }
 
@@ -1302,7 +1300,7 @@ fn emoji_suggestions(app: &mut App, ui: &mut egui::Ui, field: egui::Id) {
                 &candidate.shortcode,
                 theme::medium(13.0),
                 palette.text,
-                (rect.width() * 0.4).max(100.0),
+                (rect.width() - 50.0).max(0.0),
                 1,
             );
             let text_x = rect.left() + 42.0;
@@ -1310,20 +1308,6 @@ fn emoji_suggestions(app: &mut App, ui: &mut egui::Ui, field: egui::Id) {
                 ui,
                 pos2(text_x, rect.center().y - shortcode.size().y / 2.0),
                 palette.text,
-            );
-            let name_x = text_x + shortcode.size().x + 12.0;
-            let name = widgets::line(
-                ui,
-                candidate.name,
-                theme::regular(12.5),
-                palette.secondary,
-                (rect.right() - name_x - 8.0).max(0.0),
-                1,
-            );
-            name.paint(
-                ui,
-                pos2(name_x, rect.center().y - name.size().y / 2.0),
-                palette.secondary,
             );
             if response
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
