@@ -65,6 +65,84 @@ impl ThemeChoice {
     }
 }
 
+/// Which colours Light, Dark and Follow system are drawn in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColorScheme {
+    /// WhatsApp's current greens on neutral greys.
+    #[default]
+    WhatsApp,
+    /// The blue-greys ZapFast shipped with.
+    ZapFast,
+    /// The reader's own, from [`CustomColors`].
+    Custom,
+}
+
+impl ColorScheme {
+    pub const ALL: [Self; 3] = [Self::WhatsApp, Self::ZapFast, Self::Custom];
+
+    pub fn said(self, locale: crate::i18n::Locale) -> std::borrow::Cow<'static, str> {
+        match self {
+            Self::WhatsApp => "WhatsApp".into(),
+            Self::ZapFast => crate::i18n::gettext(locale, "ZapFast original"),
+            Self::Custom => crate::i18n::gettext(locale, "Custom"),
+        }
+    }
+}
+
+/// The colours the reader picks; every other shade is worked out from them
+/// (`theme::Palette::custom`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CustomColors {
+    /// Built on the dark palette, or the light one.
+    pub dark: bool,
+    pub accent: [u8; 3],
+    pub sidebar: [u8; 3],
+    pub chat: [u8; 3],
+    pub bubble_out: [u8; 3],
+    pub bubble_in: [u8; 3],
+    pub text: [u8; 3],
+    /// Whether the desktop shows through the window.
+    pub translucent: bool,
+    /// How solid the window is while it does, in percent.
+    pub opacity: u8,
+}
+
+/// The least and most solid a translucent window may be: below, text is lost
+/// in the desktop behind; above, nothing shows through.
+pub const OPACITY_MIN: u8 = 60;
+pub const OPACITY_MAX: u8 = 95;
+
+impl CustomColors {
+    /// The WhatsApp colours of one base, to start from.
+    pub fn base(dark: bool) -> Self {
+        let palette = if dark {
+            crate::theme::Palette::dark()
+        } else {
+            crate::theme::Palette::light()
+        };
+        let rgb = |color: egui::Color32| [color.r(), color.g(), color.b()];
+        Self {
+            dark,
+            accent: rgb(palette.accent),
+            sidebar: rgb(palette.panel),
+            chat: rgb(palette.chat),
+            bubble_out: rgb(palette.bubble_out),
+            bubble_in: rgb(palette.bubble_in),
+            text: rgb(palette.text),
+            translucent: false,
+            opacity: 85,
+        }
+    }
+}
+
+impl Default for CustomColors {
+    fn default() -> Self {
+        Self::base(true)
+    }
+}
+
 /// The typeface the interface is drawn with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -432,6 +510,10 @@ pub struct Settings {
     /// system instead of rejecting the whole file; this marks the rest.
     #[serde(skip_serializing)]
     pub(crate) messages_theme: bool,
+    /// The colours of Light, Dark and Follow system.
+    pub color_scheme: ColorScheme,
+    /// The reader's own colours, kept while another scheme is chosen.
+    pub custom_colors: CustomColors,
     /// The interface's typeface.
     pub font: FontChoice,
     /// Windows and Linux: draw ZapFast's own title bar and window buttons
@@ -575,6 +657,8 @@ impl Default for Settings {
             version: SETTINGS_VERSION,
             theme: ThemeChoice::System,
             messages_theme: false,
+            color_scheme: ColorScheme::default(),
+            custom_colors: CustomColors::default(),
             font: FontChoice::System,
             custom_titlebar: false,
             interface_language: None,
@@ -657,15 +741,37 @@ impl Settings {
         self.wallpaper_color_for(palette.dark).color32(palette)
     }
 
+    /// The palette that settles light or dark by itself, if one does: a
+    /// theme file, the reader's own colours, or the desktop's.
     pub(crate) fn cached_palette(&self) -> Option<crate::theme::Palette> {
-        let theme = if self.custom_theme.is_some() {
-            self.custom_theme_cache.as_ref()
-        } else if self.theme == ThemeChoice::System {
-            self.system_theme_cache.as_ref()
-        } else {
-            None
-        };
-        theme.map(|theme| theme.palette)
+        if self.custom_theme.is_some() {
+            return self.custom_theme_cache.as_ref().map(|theme| theme.palette);
+        }
+        if self.theme == ThemeChoice::Messages {
+            return None;
+        }
+        match self.color_scheme {
+            ColorScheme::Custom => Some(crate::theme::Palette::custom(&self.custom_colors)),
+            // The desktop's colours stand in for WhatsApp's, not for a
+            // scheme asked for by name.
+            ColorScheme::WhatsApp if self.theme == ThemeChoice::System => {
+                self.system_theme_cache.as_ref().map(|theme| theme.palette)
+            }
+            ColorScheme::WhatsApp | ColorScheme::ZapFast => None,
+        }
+    }
+
+    /// The built-in palette for the chosen theme and scheme.
+    pub(crate) fn builtin_palette(&self, dark: bool) -> crate::theme::Palette {
+        use crate::theme::Palette;
+        match (self.theme, self.color_scheme, dark) {
+            (ThemeChoice::Messages, _, true) => Palette::messages(),
+            (ThemeChoice::Messages, _, false) => Palette::messages_light(),
+            (_, ColorScheme::ZapFast, true) => Palette::zapfast_dark(),
+            (_, ColorScheme::ZapFast, false) => Palette::zapfast_light(),
+            (_, _, true) => Palette::dark(),
+            (_, _, false) => Palette::light(),
+        }
     }
 
     /// Returns the user key, built-in key, or `None`.

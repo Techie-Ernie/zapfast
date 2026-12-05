@@ -360,7 +360,7 @@ fn central_frame(app: &App) -> Frame {
         && app.current_chat().is_some()
         && app.pending.is_empty()
         && !app.palette.vibrant()
-        && background.a() == 255;
+        && (background.a() == 255 || app.palette.glass);
     Frame::new()
         .fill(if conversation_covers_panel {
             egui::Color32::TRANSPARENT

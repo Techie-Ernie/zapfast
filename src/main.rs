@@ -777,7 +777,7 @@ impl eframe::App for Shell {
     /// What shows where the interface paints nothing: the window colour, or
     /// nothing while the window has a material, so it shows.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        if zapfast::backdrop::active() {
+        if zapfast::backdrop::active() || self.app.palette.glass && self.transparent {
             [0.0; 4]
         } else {
             zapfast::backdrop::clear_color(self.app.palette.window).to_normalized_gamma_f32()
@@ -882,7 +882,7 @@ impl Shell {
             egui::Popup::open_id(ui.ctx(), popup);
         }
         app.frame_ui(ui);
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         app.match_window_transparency(ui.ctx(), self.transparent);
         let startups: Vec<_> = app
             .accounts

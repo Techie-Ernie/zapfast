@@ -3891,3 +3891,63 @@ msgstr ""
 #: src/ui/call.rs
 msgid "Open in new window"
 msgstr ""
+
+#: src/ui/settings.rs
+msgid "Colours"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "For Light, Dark and Follow system."
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "ZapFast original"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Some text may be hard to read with these colours."
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Changing the base starts over from its colours."
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Base"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Accent"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Chat list"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Conversation"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Your messages"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Their messages"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Text"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Translucent window"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "The desktop shows through. Blur comes from your compositor: Hyprland blurs by itself, others may not."
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Opacity"
+msgstr ""

@@ -63,6 +63,11 @@ pub struct Palette {
     /// WhatsApp's: only the built-in Messages palettes choose another.
     #[serde(skip)]
     pub bubbles: BubbleStyle,
+    /// Set for the reader's own translucent colours: the window clears to
+    /// nothing and each ground is filled once, or the tints stack up and
+    /// the window is all but solid.
+    #[serde(skip)]
+    pub glass: bool,
 }
 
 /// The shape of message bubbles.
@@ -105,6 +110,7 @@ impl Palette {
             link: Color32::from_rgb(0x53, 0xbd, 0xeb),
             read: Color32::from_rgb(0x53, 0xbd, 0xeb),
             bubbles: BubbleStyle::WhatsApp,
+            glass: false,
         }
     }
 
@@ -139,6 +145,7 @@ impl Palette {
             link: Color32::from_rgb(0x64, 0xd2, 0xff),
             read: Color32::from_rgb(0x64, 0xd2, 0xff),
             bubbles: BubbleStyle::Messages,
+            glass: false,
         }
     }
 
@@ -171,6 +178,7 @@ impl Palette {
             link: Color32::from_rgb(0x00, 0x66, 0xcc),
             read: Color32::from_rgb(0x00, 0x66, 0xcc),
             bubbles: BubbleStyle::Messages,
+            glass: false,
         }
     }
 
@@ -204,7 +212,125 @@ impl Palette {
             // The lighter blue vanished on the green outgoing bubble.
             read: Color32::from_rgb(0x02, 0x7e, 0xb5),
             bubbles: BubbleStyle::WhatsApp,
+            glass: false,
         }
+    }
+
+    /// The dark palette ZapFast shipped with, after WhatsApp's earlier
+    /// blue-greys.
+    pub fn zapfast_dark() -> Self {
+        let rgb = |hex: u32| {
+            let [_, r, g, b] = hex.to_be_bytes();
+            Color32::from_rgb(r, g, b)
+        };
+        Self {
+            window: rgb(0x0b141a),
+            panel: rgb(0x111b21),
+            surface: rgb(0x202c33),
+            surface_hover: rgb(0x2a3942),
+            surface_active: rgb(0x35444d),
+            outline: rgb(0x222d34),
+            text: rgb(0xe9edef),
+            secondary: rgb(0x97a5ae),
+            dim: rgb(0x8a989f),
+            accent: rgb(0x00a884),
+            accent_hover: rgb(0x06cf9c),
+            on_accent: rgb(0x0b141a),
+            overlay: rgb(0x233138),
+            chat: rgb(0x0b141a),
+            bubble_in: rgb(0x202c33),
+            bubble_out: rgb(0x005c4b),
+            ..Self::dark()
+        }
+    }
+
+    /// The light palette ZapFast shipped with.
+    pub fn zapfast_light() -> Self {
+        let rgb = |hex: u32| {
+            let [_, r, g, b] = hex.to_be_bytes();
+            Color32::from_rgb(r, g, b)
+        };
+        Self {
+            window: rgb(0xf0f2f5),
+            surface: rgb(0xf0f2f5),
+            surface_hover: rgb(0xe6e9ec),
+            surface_active: rgb(0xd9dde1),
+            outline: rgb(0xe9edef),
+            text: rgb(0x111b21),
+            secondary: rgb(0x515f67),
+            dim: rgb(0x636b72),
+            accent: rgb(0x008069),
+            accent_hover: rgb(0x006e5a),
+            chat: rgb(0xefeae2),
+            ..Self::light()
+        }
+    }
+
+    /// A palette from the few colours the reader picks. The rest are mixed
+    /// from them, and quieter text is kept readable on the chat list where
+    /// the picked text colour allows it.
+    pub fn custom(colors: &crate::settings::CustomColors) -> Self {
+        let rgb = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
+        let base = if colors.dark {
+            Self::dark()
+        } else {
+            Self::light()
+        };
+        let (panel, text, accent) = (rgb(colors.sidebar), rgb(colors.text), rgb(colors.accent));
+        let step = |t: f32| blend(panel, text, t);
+        let quiet = |mut t: f32| {
+            while t > 0.0 && contrast(blend(text, panel, t), panel) < 4.5 {
+                t -= 0.04;
+            }
+            blend(text, panel, t.max(0.0))
+        };
+        let ink = Color32::from_rgb(0x0a, 0x14, 0x10);
+        let mut palette = Self {
+            window: panel,
+            panel,
+            surface: step(0.07),
+            surface_hover: step(0.10),
+            surface_active: step(0.15),
+            outline: step(0.10),
+            text,
+            secondary: quiet(0.32),
+            dim: quiet(0.40),
+            accent,
+            accent_hover: blend(accent, text, 0.18),
+            on_accent: if contrast(Color32::WHITE, accent) >= contrast(ink, accent) {
+                Color32::WHITE
+            } else {
+                ink
+            },
+            overlay: step(0.04),
+            chat: rgb(colors.chat),
+            bubble_in: rgb(colors.bubble_in),
+            bubble_out: rgb(colors.bubble_out),
+            ..base
+        };
+        palette.glass = colors.translucent;
+        if colors.translucent {
+            let opacity = colors
+                .opacity
+                .clamp(crate::settings::OPACITY_MIN, crate::settings::OPACITY_MAX);
+            let alpha = (u16::from(opacity) * 255 / 100) as u8;
+            for color in [&mut palette.window, &mut palette.panel, &mut palette.chat] {
+                let [r, g, b, _] = color.to_srgba_unmultiplied();
+                *color = Color32::from_rgba_unmultiplied(r, g, b, alpha);
+            }
+        }
+        palette
+    }
+
+    /// Whether any text would fall under 4.5:1 on what it is written on.
+    pub fn hard_to_read(&self) -> bool {
+        let solid = |color: Color32| {
+            let [r, g, b, _] = color.to_srgba_unmultiplied();
+            Color32::from_rgb(r, g, b)
+        };
+        [self.panel, self.chat, self.bubble_in, self.bubble_out]
+            .into_iter()
+            .any(|ground| contrast(self.text, solid(ground)) < 4.5)
     }
 
     /// The two ends of the gradient your own bubbles run through in the
@@ -1858,6 +1984,35 @@ mod tests {
             (a.max(b), a.min(b))
         };
         (light + 0.05) / (dark + 0.05)
+    }
+
+    #[test]
+    fn custom_colours_stay_readable_and_turn_translucent_when_asked() {
+        use crate::settings::CustomColors;
+        for dark in [true, false] {
+            let palette = Palette::custom(&CustomColors::base(dark));
+            assert!(!palette.hard_to_read());
+            for quiet in [palette.secondary, palette.dim] {
+                assert!(super::contrast(quiet, palette.panel) >= 4.5, "{dark}");
+            }
+            assert!(super::contrast(palette.on_accent, palette.accent) >= 3.0);
+        }
+        let mut colors = CustomColors::base(true);
+        colors.text = colors.sidebar;
+        assert!(Palette::custom(&colors).hard_to_read());
+
+        // Only the three grounds let the desktop through, and never further
+        // than the limits.
+        let mut colors = CustomColors::base(true);
+        colors.translucent = true;
+        colors.opacity = 0;
+        let palette = Palette::custom(&colors);
+        for ground in [palette.window, palette.panel, palette.chat] {
+            assert_eq!(ground.a(), 153);
+        }
+        assert_eq!(palette.bubble_in.a(), 255);
+        assert_eq!(palette.overlay.a(), 255);
+        assert!(!palette.hard_to_read());
     }
 
     #[test]

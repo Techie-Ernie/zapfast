@@ -4,6 +4,18 @@ description: Write a JSON palette to colour ZapFast your way.
 nav_order: 5
 ---
 
+## Colours without a file
+
+**Settings → Appearance → Colours** chooses what Light, Dark and Follow system
+are drawn in: **WhatsApp** (the default), **ZapFast original**, or **Custom**.
+Custom offers a light or dark base and pickers for the accent, chat list,
+conversation, your messages, their messages and text; the other shades are
+mixed from those, and ZapFast says when text may be hard to read. **Translucent
+window** lets the desktop show through, with a chosen opacity. Whether it is
+also blurred is up to your compositor: Hyprland blurs translucent windows by
+itself when its blur is on, and GNOME does not blur them. A theme file or the
+Messages theme brings its own colours instead.
+
 ## Where themes live
 
 A theme is a small JSON file in the `themes` folder beside `settings.json`:

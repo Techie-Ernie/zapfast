@@ -1581,11 +1581,7 @@ impl App {
     ) -> Self {
         let palette = settings
             .cached_palette()
-            .unwrap_or_else(|| match settings.theme {
-                ThemeChoice::Light => Palette::light(),
-                ThemeChoice::Messages => Palette::messages(),
-                _ => Palette::dark(),
-            });
+            .unwrap_or_else(|| settings.builtin_palette(settings.theme != ThemeChoice::Light));
         let locale = crate::i18n::resolve(settings.interface_language);
         // With a password set, ZapFast starts locked.
         let app_lock = crate::app_lock::AppLock::new(settings.app_lock_hash.is_some());
@@ -7397,19 +7393,10 @@ impl App {
                     == egui::Theme::Dark
             }
         };
-        let palette = self.settings.cached_palette().unwrap_or_else(|| {
-            if self.settings.theme == ThemeChoice::Messages {
-                if dark {
-                    Palette::messages()
-                } else {
-                    Palette::messages_light()
-                }
-            } else if dark {
-                Palette::dark()
-            } else {
-                Palette::light()
-            }
-        });
+        let palette = self
+            .settings
+            .cached_palette()
+            .unwrap_or_else(|| self.settings.builtin_palette(dark));
         if crate::theme::apply_text_rendering_change(ctx) {
             self.applied_dark = None;
         }
@@ -9808,6 +9795,25 @@ impl App {
                 self.mark_settings_dirty();
                 self.apply_theme(ctx);
             }
+            Action::SetColorScheme(scheme) => {
+                self.settings.color_scheme = scheme;
+                // A scheme colours Light, Dark and Follow system, so picking
+                // one leaves a theme file or Messages.
+                self.settings.custom_theme = None;
+                self.settings.custom_theme_cache = None;
+                if self.settings.theme == ThemeChoice::Messages {
+                    self.settings.theme = ThemeChoice::System;
+                }
+                self.mark_settings_dirty();
+                self.apply_theme(ctx);
+            }
+            Action::SetCustomColors(colors) => {
+                self.settings.custom_colors = colors;
+                self.mark_settings_dirty();
+                // At once, with no reveal: a picker changes on every step.
+                self.applied_dark = None;
+                self.apply_theme(ctx);
+            }
             Action::SetFont(choice) => {
                 self.settings.font = choice;
                 self.mark_settings_dirty();
@@ -11651,8 +11657,9 @@ impl App {
         self.toast_error(format!("Could not record: {error}"));
     }
 
-    /// Replace a macOS window when the selected theme needs a different surface.
-    #[cfg(target_os = "macos")]
+    /// Replace a macOS or Linux window when the selected theme needs a
+    /// different surface: transparency is fixed when a window is made.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub fn match_window_transparency(&mut self, ctx: &egui::Context, transparent: bool) {
         let wanted = crate::backdrop::transparent_window(
             self.palette.vibrant(),
@@ -20651,6 +20658,36 @@ mod tests {
             ),
             "unpinning always goes through"
         );
+    }
+
+    #[test]
+    fn colour_schemes_colour_light_and_dark() {
+        use crate::settings::{ColorScheme, CustomColors};
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.apply(Action::SetTheme(ThemeChoice::Light), &ctx);
+        assert_eq!(app.palette, Palette::light());
+        app.apply(Action::SetColorScheme(ColorScheme::ZapFast), &ctx);
+        assert_eq!(app.palette, Palette::zapfast_light());
+        app.apply(Action::SetTheme(ThemeChoice::Dark), &ctx);
+        assert_eq!(app.palette, Palette::zapfast_dark());
+
+        // The reader's own colours settle light or dark themselves.
+        app.apply(Action::SetColorScheme(ColorScheme::Custom), &ctx);
+        app.apply(Action::SetCustomColors(CustomColors::base(false)), &ctx);
+        assert!(!app.palette.dark);
+        let mut colors = CustomColors::base(true);
+        colors.accent = [200, 40, 120];
+        app.apply(Action::SetCustomColors(colors), &ctx);
+        assert_eq!(app.palette.accent, egui::Color32::from_rgb(200, 40, 120));
+        assert_eq!(app.palette.window.a(), 255);
+
+        // Messages keeps its own, and picking a scheme leaves it.
+        app.apply(Action::SetTheme(ThemeChoice::Messages), &ctx);
+        assert!(app.palette.vibrant());
+        app.apply(Action::SetColorScheme(ColorScheme::WhatsApp), &ctx);
+        assert_eq!(app.settings.theme, ThemeChoice::System);
+        assert!(!app.palette.vibrant());
     }
 
     #[test]

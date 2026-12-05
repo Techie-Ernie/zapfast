@@ -3475,6 +3475,8 @@ pub enum Action {
     InstallUpdate,
     SetTheme(crate::settings::ThemeChoice),
     /// Draws the interface in the platform's font or in the bundled Inter.
+    SetColorScheme(crate::settings::ColorScheme),
+    SetCustomColors(crate::settings::CustomColors),
     SetFont(crate::settings::FontChoice),
     /// Windows and Linux: draws ZapFast's own title bar and window buttons
     /// (`true`) or the desktop's. Decorations are fixed when a window is

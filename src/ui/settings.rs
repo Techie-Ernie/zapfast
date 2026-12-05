@@ -8,7 +8,9 @@ use crate::app::App;
 use crate::i18n::Locale;
 use crate::model::{Action, Dialog, Page};
 use crate::privacy::{PrivacyChoice, PrivacyKind};
-use crate::settings::{Settings, ThemeChoice, WallpaperColor};
+use crate::settings::{
+    ColorScheme, CustomColors, OPACITY_MAX, OPACITY_MIN, Settings, ThemeChoice, WallpaperColor,
+};
 use crate::theme::{self, Icon, Palette};
 use crate::wallpaper;
 
@@ -387,6 +389,7 @@ fn sections(app: &App) -> Vec<Section> {
         Text::default()
     };
     appearance.row(translated(locale, "Theme"), detail, theme_picker);
+    colour_rows(app, &mut appearance);
     appearance.row(
         translated(locale, "Font"),
         translated(
@@ -1128,6 +1131,117 @@ fn keyed(text: Text) -> Text {
 }
 
 /// The theme menu and the button that opens the themes folder.
+/// The Colours choice, and while it is Custom, the colours themselves.
+fn colour_rows(app: &App, appearance: &mut Section) {
+    let locale = app.locale;
+    appearance.row(
+        translated(locale, "Colours"),
+        translated(locale, "For Light, Dark and Follow system."),
+        |ui, app| {
+            let palette = app.palette;
+            let locale = app.locale;
+            let chosen = app.settings.color_scheme;
+            let response = egui::ComboBox::from_id_salt("appearance_colours")
+                .selected_text(chosen.said(locale))
+                .width(200.0_f32.min(ui.available_width()))
+                .show_ui(ui, |ui| {
+                    for scheme in ColorScheme::ALL {
+                        if theme_option(ui, &palette, &scheme.said(locale), scheme == chosen) {
+                            app.actions.push(Action::SetColorScheme(scheme));
+                        }
+                    }
+                });
+            theme::reveal_focus(&response.response);
+        },
+    );
+    // A theme file and Messages bring their own colours.
+    let custom = app.settings.color_scheme == ColorScheme::Custom
+        && app.settings.custom_theme.is_none()
+        && app.settings.theme != ThemeChoice::Messages;
+    if !custom {
+        return;
+    }
+    let readability = if app.palette.hard_to_read() {
+        translated(locale, "Some text may be hard to read with these colours.")
+    } else {
+        translated(locale, "Changing the base starts over from its colours.")
+    };
+    appearance.row(translated(locale, "Base"), readability, |ui, app| {
+        let locale = app.locale;
+        let current = app.settings.custom_colors.clone();
+        // The default circle is lost on the card.
+        let widgets = &mut ui.visuals_mut().widgets;
+        for state in [&mut widgets.inactive, &mut widgets.hovered] {
+            state.bg_stroke = Stroke::new(1.5, app.palette.secondary);
+        }
+        for (dark, label) in [
+            (false, crate::i18n::gettext(locale, "Light")),
+            (true, crate::i18n::gettext(locale, "Dark")),
+        ] {
+            if ui.radio(current.dark == dark, label.as_ref()).clicked() && current.dark != dark {
+                app.actions.push(Action::SetCustomColors(CustomColors {
+                    translucent: current.translucent,
+                    opacity: current.opacity,
+                    ..CustomColors::base(dark)
+                }));
+            }
+        }
+        if ui
+            .button(crate::i18n::gettext(locale, "Reset").as_ref())
+            .clicked()
+        {
+            app.actions.push(Action::SetCustomColors(CustomColors {
+                translucent: current.translucent,
+                opacity: current.opacity,
+                ..CustomColors::base(current.dark)
+            }));
+        }
+    });
+    type Field = fn(&mut CustomColors) -> &mut [u8; 3];
+    let fields: [(Text, Field); 6] = [
+        (translated(locale, "Accent"), |c| &mut c.accent),
+        (translated(locale, "Chat list"), |c| &mut c.sidebar),
+        (translated(locale, "Conversation"), |c| &mut c.chat),
+        (translated(locale, "Your messages"), |c| &mut c.bubble_out),
+        (translated(locale, "Their messages"), |c| &mut c.bubble_in),
+        (translated(locale, "Text"), |c| &mut c.text),
+    ];
+    for (title, field) in fields {
+        appearance.row(title, "", move |ui, app| {
+            let mut colors = app.settings.custom_colors.clone();
+            // A rim of its own, or a swatch close to the card is lost on it.
+            ui.visuals_mut().widgets.inactive.bg_fill = app.palette.secondary;
+            if ui.color_edit_button_srgb(field(&mut colors)).changed() {
+                app.actions.push(Action::SetCustomColors(colors));
+            }
+        });
+    }
+    appearance.row(
+        translated(locale, "Translucent window"),
+        translated(
+            locale,
+            "The desktop shows through. Blur comes from your compositor: Hyprland blurs by itself, others may not.",
+        ),
+        |ui, app| {
+            let mut colors = app.settings.custom_colors.clone();
+            let palette = app.palette;
+            let mut changed = widgets::switch(ui, &palette, &mut colors.translucent).changed();
+            if colors.translucent {
+                changed |= ui
+                    .add(
+                        egui::Slider::new(&mut colors.opacity, OPACITY_MIN..=OPACITY_MAX)
+                            .suffix("%")
+                            .text(crate::i18n::gettext(app.locale, "Opacity").as_ref()),
+                    )
+                    .changed();
+            }
+            if changed {
+                app.actions.push(Action::SetCustomColors(colors));
+            }
+        },
+    );
+}
+
 fn theme_picker(ui: &mut egui::Ui, app: &mut App) {
     let palette = app.palette;
     ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {

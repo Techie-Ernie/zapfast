@@ -2809,6 +2809,30 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 app.call_surface_hidden = true;
                 app.call_popout = true;
             }
+            "zapfast-colours" | "custom-colours" | "translucent" => {
+                app.settings.color_scheme = if part == "zapfast-colours" {
+                    crate::settings::ColorScheme::ZapFast
+                } else {
+                    crate::settings::ColorScheme::Custom
+                };
+                if part != "zapfast-colours" {
+                    app.settings.custom_colors = crate::settings::CustomColors {
+                        accent: [0xb0, 0x7c, 0xff],
+                        sidebar: [0x1c, 0x17, 0x29],
+                        chat: [0x14, 0x10, 0x1f],
+                        bubble_out: [0x4a, 0x2f, 0x7a],
+                        bubble_in: [0x2a, 0x22, 0x3d],
+                        translucent: part == "translucent",
+                        opacity: 75,
+                        ..crate::settings::CustomColors::base(true)
+                    };
+                }
+                // The window is made for this palette, before its first frame.
+                app.palette = app
+                    .settings
+                    .cached_palette()
+                    .unwrap_or_else(|| app.settings.builtin_palette(true));
+            }
             "pin-length" => {
                 let chat = app.open_chat.clone().unwrap_or_default();
                 app.dialog = Some(Dialog::PinMessage {
@@ -10109,6 +10133,9 @@ mod tests {
             "call-strip",
             "call-video-minimised",
             "pin-length",
+            "zapfast-colours",
+            "custom-colours",
+            "translucent",
             "call-video-popout",
             "call-group",
             "call-group-active",
