@@ -4925,7 +4925,7 @@ impl Worker {
             E::FavoritesUpdate(update) => self.favorite_chats_update(update),
             E::StarUpdate(update) => self.star_update(update),
             E::LockChatUpdate(update) => {
-                let chat = self.canonical(&update.jid);
+                let chat = self.canonical_sync_chat(&update.jid).await;
                 self.ensure_chat(&chat, None);
                 let locked = update.action.locked.unwrap_or(false);
                 let _ =
@@ -27998,6 +27998,48 @@ mod chat_removal_tests {
             worker.lid_to_pn.get("100000000001").map(String::as_str),
             Some("4915700000001")
         );
+    }
+
+    /// A lock sent under a privacy id whose mapping only the library knows
+    /// locks the chat with the phone number, not an empty one beside it.
+    #[tokio::test]
+    async fn a_lock_for_a_privacy_id_the_library_maps_locks_the_phone_chat() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = whatsapp_rust::store::SqliteStore::open(
+            &directory.path().join("fixture.db").to_string_lossy(),
+        )
+        .await
+        .unwrap();
+        // Build only: never run or spawn this bot, so the fixture stays offline.
+        let bot = Bot::builder().with_backend(store).build().await.unwrap();
+        let client = bot.client();
+        client
+            .add_lid_pn_mapping(
+                "100000000001",
+                "4915700000001",
+                whatsapp_rust::wacore::types::lid_pn::LearningSource::Usync,
+            )
+            .await
+            .unwrap();
+        let (mut worker, _, _, _) = receipt_tests::worker();
+        worker.client = Some(client);
+        let lock = wa_events::LockChatUpdate::builder()
+            .jid("100000000001@lid".parse().unwrap())
+            .timestamp(whatsapp_rust::wacore::time::now_utc())
+            .from_full_sync(true)
+            .action(Box::new({
+                let mut proto = wa::sync_action_value::LockChatAction::default();
+                proto.locked = Some(true);
+                proto
+            }))
+            .build();
+
+        worker
+            .handle_wa_event(Arc::new(wa_events::Event::LockChatUpdate(lock)))
+            .await;
+
+        assert!(worker.archive.chat(CHAT).unwrap().expect("filed").locked);
+        assert!(worker.archive.chat("100000000001@lid").unwrap().is_none());
     }
 
     /// A disappearing-messages change from a chat addressed only by its
