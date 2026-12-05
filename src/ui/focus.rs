@@ -58,6 +58,8 @@ pub enum Stop {
     /// One chip in the label row, by its position among the labels.
     Label(u8),
     ManageLabels,
+    /// The minimised video call's tile, after everything under it.
+    CallPreview,
 }
 
 #[derive(Clone, Copy, Debug)]

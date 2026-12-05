@@ -604,8 +604,13 @@ During a call the window shows the length of the call, counted from the moment
 the two sides are connected, and the controls along the bottom: mute, the
 microphone and speaker pickers, and hang up. Mute tells the other side, as on
 the phone. The arrow in the top corner puts the call screen aside: the call
-keeps running in a strip at the bottom of the window with **Return to the
-call** and a hang-up button, and you can read and write in any chat meanwhile.
+keeps running, and you can read and write in any chat meanwhile. A voice call
+waits in a strip at the bottom of the window with **Return to the call** and a
+hang-up button. A video call shrinks to a small picture in the bottom left
+corner: drag it anywhere in the window (or reach it with Tab and use the arrow
+keys), click it to return, or hang up with its button. The strip stands in for
+it for a locked chat's call and while another account is on screen, and a
+dialog or full-window picture covers it until closed.
 Escape does the same, and leaves full screen first. Only hanging up ends a
 call; closing the window to the tray keeps it running. A call you hang up or
 decline leaves the screen at once; one the other side ends, declines, or

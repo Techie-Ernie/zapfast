@@ -2804,6 +2804,10 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     });
                 }
             }
+            "call-video-minimised" => {
+                call_sample(app, false, true);
+                app.call_surface_hidden = true;
+            }
             "call-strip" => {
                 call_sample(app, false, false);
                 app.call_surface_hidden = true;
@@ -10091,6 +10095,7 @@ mod tests {
             "call-devices",
             "call-ended",
             "call-strip",
+            "call-video-minimised",
             "call-group",
             "call-group-active",
             "call-group-video",

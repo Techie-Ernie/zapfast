@@ -1,6 +1,7 @@
 //! The call surface: the screen of a live call, the prompt of one that
-//! rings, and the strip a call the reader stepped away from keeps at the
-//! bottom of the window.
+//! rings, and what a call the reader stepped away from keeps: a floating
+//! tile for a video call's picture, a strip at the bottom of the window
+//! otherwise.
 //!
 //! Nothing here decides what a call is doing. The phase, the point the
 //! duration counts from, the mute state and the devices all come from
@@ -16,6 +17,7 @@ use crate::calls::{CallOutcome, CallPhase, CallUpdate, PeerAudio, SilenceReason}
 use crate::i18n::{Locale, gettext};
 use crate::model::Action;
 use crate::theme::{self, Icon, Palette};
+use crate::ui::focus::{Stop, TabStop};
 use crate::ui::widgets;
 
 /// The area's id, so the surface keeps its place in the layer order.
@@ -32,8 +34,23 @@ const PREVIEW_SHARE: f32 = 0.24;
 /// because the picture is not themed.
 const VIDEO_SCRIM: Color32 = Color32::from_black_alpha(150);
 
+/// The minimised video tile's longest sides, and its least width, which
+/// holds its two buttons.
+const PIP_BOUNDS: Vec2 = vec2(260.0, 220.0);
+const PIP_MIN_WIDTH: f32 = 160.0;
+/// The gap it keeps from the window's corner when first shown.
+const PIP_MARGIN: f32 = 16.0;
+/// The bar along its foot that holds the buttons.
+const PIP_BAR: f32 = 40.0;
+/// How far one arrow press moves it while it has the keyboard.
+const PIP_STEP: f32 = 24.0;
+
+pub(crate) fn pip_id() -> egui::Id {
+    egui::Id::unique("zapfast-call-pip")
+}
+
 /// Draws the call surface over the window, when a call wants the screen.
-/// A call the reader stepped away from is drawn by [`strip`] instead.
+/// A call the reader stepped away from is drawn by [`strip`] or [`pip`].
 pub fn show(app: &mut App, ctx: &egui::Context) {
     let Some(call) = app.call.clone() else {
         return;
@@ -102,7 +119,7 @@ pub fn strip(app: &mut App, ui: &mut egui::Ui) {
     let Some(call) = app.call.clone() else {
         return;
     };
-    if !app.call_surface_hidden {
+    if !app.call_surface_hidden || app.call_minimised_video() {
         return;
     }
     let palette = app.palette;
@@ -156,6 +173,214 @@ pub fn strip(app: &mut App, ui: &mut egui::Ui) {
                     }
                 });
             });
+        });
+}
+
+/// The picture a video call keeps while the reader is elsewhere: a tile that
+/// starts in the bottom left corner and goes wherever it is dragged, or moved
+/// with the arrow keys while it has the keyboard. Clicking it goes back to
+/// the call.
+pub fn pip(app: &mut App, ctx: &egui::Context) {
+    // Dialogs and full-window views have the window to themselves.
+    let covered = app.dialog.is_some()
+        || app.show_update
+        || app.image_preview.is_some()
+        || app.picture_edit.is_some()
+        || app.sticker_view.is_some();
+    if covered || !app.call_minimised_video() {
+        return;
+    }
+    let Some(call) = app.call.clone() else {
+        return;
+    };
+    let palette = app.palette;
+    let locale = app.locale;
+    let peer = app.call_name();
+    let picture = app.call_avatar();
+
+    // A one-to-one peer's picture, or in a group the first member (by id, so
+    // it does not jump between them) who is sending one.
+    let member = app.call_member_frames.keys().min().cloned();
+    let (frame, member) = if call.group.is_some() {
+        let frame = member
+            .as_ref()
+            .and_then(|member| app.call_member_frames.get(member).cloned());
+        (frame, member)
+    } else {
+        let frame = call
+            .remote_video
+            .then(|| app.call_remote_frame.clone())
+            .flatten();
+        (frame, None)
+    };
+
+    let screen = ctx.content_rect();
+    let screen = screen.with_min_y(screen.top() + theme::titlebar_inset(ctx));
+    let shape = frame
+        .as_deref()
+        .map_or(vec2(4.0, 3.0), |image| image_size(image));
+    let mut size = fit_inside(Rect::from_min_size(screen.min, PIP_BOUNDS), shape).size();
+    size.x = size.x.max(PIP_MIN_WIDTH);
+    let corner = egui::pos2(
+        screen.left() + PIP_MARGIN,
+        screen.bottom() - PIP_MARGIN - size.y,
+    );
+    // Where the reader put it, if they have; kept inside the window.
+    let place = pip_id().with("place");
+    let moved: Option<egui::Pos2> = ctx.data(|data| data.get_temp(place));
+    let within = |pos: egui::Pos2| {
+        egui::pos2(
+            pos.x.min(screen.right() - size.x).max(screen.left()),
+            pos.y.min(screen.bottom() - size.y).max(screen.top()),
+        )
+    };
+    let at = within(moved.unwrap_or(corner));
+
+    egui::Area::new(pip_id())
+        .order(egui::Order::Foreground)
+        .fixed_pos(at)
+        .show(ctx, |ui| {
+            let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
+            theme::reveal_focus(&response);
+            let back = gettext(locale, "Return to the call").into_owned();
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{peer}, {back}"))
+            });
+            let response = response
+                .tab_stop(Stop::CallPreview)
+                .on_hover_cursor(egui::CursorIcon::Grab);
+
+            let mut shift = response.drag_delta();
+            if response.has_focus() {
+                ui.memory_mut(|memory| {
+                    memory.set_focus_lock_filter(
+                        response.id,
+                        egui::EventFilter {
+                            horizontal_arrows: true,
+                            vertical_arrows: true,
+                            ..Default::default()
+                        },
+                    );
+                });
+                ui.input_mut(|input| {
+                    for (key, by) in [
+                        (egui::Key::ArrowLeft, vec2(-PIP_STEP, 0.0)),
+                        (egui::Key::ArrowRight, vec2(PIP_STEP, 0.0)),
+                        (egui::Key::ArrowUp, vec2(0.0, -PIP_STEP)),
+                        (egui::Key::ArrowDown, vec2(0.0, PIP_STEP)),
+                    ] {
+                        if input.consume_key(egui::Modifiers::NONE, key) {
+                            shift += by;
+                        }
+                    }
+                });
+            }
+            if shift != Vec2::ZERO {
+                ui.data_mut(|data| data.insert_temp(place, within(at + shift)));
+                ui.ctx().request_repaint();
+            }
+
+            let round = CornerRadius::same(12);
+            ui.painter()
+                .add(palette.bubble_shadow().as_shape(rect, round));
+            ui.painter().rect_filled(rect, round, tile_fill(&palette));
+            if let Some(image) = &frame {
+                let kept = match &member {
+                    Some(member) => {
+                        let mut kept = app.call_member_textures.remove(member);
+                        let name = format!("zapfast-call-member-{member}");
+                        let texture = call_texture(ui, &mut kept, &name, image);
+                        if let Some(kept) = kept {
+                            app.call_member_textures.insert(member.clone(), kept);
+                        }
+                        texture
+                    }
+                    None => call_texture(
+                        ui,
+                        &mut app.call_remote_texture,
+                        "zapfast-call-remote",
+                        image,
+                    ),
+                };
+                egui::Image::new((kept, rect.size()))
+                    .uv(cover_uv(image_size(image), rect.size()))
+                    .corner_radius(round)
+                    .paint_at(ui, rect);
+            } else {
+                // No picture from them: their face, clear of the bar.
+                let face = Rect::from_center_size(
+                    egui::pos2(rect.center().x, rect.center().y - PIP_BAR / 2.0),
+                    Vec2::splat((rect.height() - PIP_BAR - 24.0).clamp(28.0, 72.0)),
+                );
+                if call.group.as_ref().is_some_and(|group| group.link) {
+                    paint_link_avatar(ui, &palette, face);
+                } else {
+                    widgets::paint_avatar(
+                        ui,
+                        &palette,
+                        face,
+                        &peer,
+                        &call.chat,
+                        picture.as_deref(),
+                    );
+                }
+            }
+
+            let bar =
+                Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - PIP_BAR), rect.max);
+            ui.painter().rect_filled(
+                bar,
+                CornerRadius {
+                    nw: 0,
+                    ne: 0,
+                    sw: 12,
+                    se: 12,
+                },
+                VIDEO_SCRIM,
+            );
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(bar.shrink2(vec2(8.0, 0.0)))
+                    .layout(Layout::left_to_right(Align::Center)),
+                |ui| {
+                    theme::text(
+                        ui,
+                        status(locale, &call),
+                        theme::medium(12.5),
+                        Color32::WHITE,
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let hang_up = gettext(locale, "Hang up").into_owned();
+                        if theme::icon_button(
+                            ui,
+                            Icon::PhoneOff,
+                            18.0,
+                            palette.danger,
+                            Color32::WHITE,
+                            &hang_up,
+                        )
+                        .clicked()
+                        {
+                            app.actions.push(Action::HangupCall);
+                        }
+                        if theme::icon_button(
+                            ui,
+                            Icon::Maximize,
+                            16.0,
+                            Color32::from_white_alpha(200),
+                            Color32::WHITE,
+                            &back,
+                        )
+                        .clicked()
+                        {
+                            app.actions.push(Action::ReturnToCall);
+                        }
+                    });
+                },
+            );
+            if response.clicked() {
+                app.actions.push(Action::ReturnToCall);
+            }
         });
 }
 

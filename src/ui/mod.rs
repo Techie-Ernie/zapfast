@@ -107,8 +107,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         NarrowView::Detail
     });
     let slide = narrow_slide(ctx, view);
-    // A call the reader stepped away from keeps a strip along the bottom.
+    // A call the reader stepped away from keeps a strip along the bottom, or
+    // a video call a floating tile of its picture.
     call::strip(app, ui);
+    call::pip(app, ctx);
     match slide {
         Some(progress) => slide_in(app, ui, list_only, progress),
         None => main_view(app, ui, list_only),

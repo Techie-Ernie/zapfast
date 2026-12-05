@@ -57,6 +57,19 @@ impl App {
             && !self.call_surface_hidden
     }
 
+    /// Whether the call the reader stepped away from keeps its picture in a
+    /// floating tile rather than the strip: a video call that is up, on the
+    /// account on screen (the only one frames reach), and not hidden by a
+    /// locked chat. A dialog or full-window view takes the tile's place.
+    pub fn call_minimised_video(&self) -> bool {
+        self.call_surface_hidden
+            && self.call.as_ref().is_some_and(|call| {
+                call.video && call.phase.is_live() && call.phase != CallPhase::Incoming
+            })
+            && self.call_account.as_ref() == Some(&self.account().id)
+            && !self.call_is_private()
+    }
+
     /// Whether this chat of the account on screen has the live call, which is
     /// what the chat header's call button reflects. A finished call keeps its
     /// snapshot for the farewell, but that is no call to hang up.
@@ -976,6 +989,102 @@ mod tests {
         // Closing the folder sends the call back behind the strip.
         app.close_locked_folder();
         assert!(app.call_surface_hidden);
+    }
+
+    /// One frame of the minimised tile alone, in a 900 by 600 window.
+    fn pip_frame(
+        app: &mut App,
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+    ) -> Option<egui::Rect> {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 600.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| crate::ui::call::pip(app, ui.ctx()),
+        );
+        output.textures_delta.clear();
+        ctx.memory(|memory| memory.area_rect(crate::ui::call::pip_id()))
+    }
+
+    #[test]
+    fn only_a_video_call_stepped_away_from_keeps_a_picture() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = app(directory.path());
+        let mut video = update(1, CallPhase::Active);
+        video.video = true;
+        app.handle_call_update(video.clone());
+        assert!(!app.call_minimised_video(), "the call has the screen");
+        app.call_surface_hidden = true;
+        assert!(app.call_minimised_video());
+
+        app.chats[0].locked = true;
+        assert!(!app.call_minimised_video(), "a locked chat shows nothing");
+        app.chats[0].locked = false;
+
+        let _commands = second_account(&mut app);
+        app.active = 1;
+        assert!(!app.call_minimised_video(), "no frames reach that account");
+        app.active = 0;
+
+        video.video = false;
+        app.handle_call_update(video);
+        app.call_surface_hidden = true;
+        assert!(!app.call_minimised_video(), "a voice call keeps the strip");
+        app.handle_call_update(update(1, CallPhase::Ended));
+        assert!(!app.call_minimised_video());
+    }
+
+    #[test]
+    fn the_minimised_video_starts_bottom_left_and_can_be_dragged() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = app(directory.path());
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let mut video = update(1, CallPhase::Active);
+        video.video = true;
+        app.handle_call_update(video);
+        app.call_surface_hidden = true;
+
+        pip_frame(&mut app, &ctx, vec![]);
+        let start = pip_frame(&mut app, &ctx, vec![]).expect("the tile is drawn");
+        assert!((start.left() - 16.0).abs() < 1.0, "{start:?}");
+        assert!((start.bottom() - 584.0).abs() < 1.0, "{start:?}");
+
+        let grab = egui::pos2(start.center().x, start.top() + 30.0);
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let to = grab + egui::vec2(200.0, -150.0);
+        pip_frame(&mut app, &ctx, vec![egui::Event::PointerMoved(grab)]);
+        pip_frame(&mut app, &ctx, vec![button(grab, true)]);
+        pip_frame(&mut app, &ctx, vec![egui::Event::PointerMoved(to)]);
+        pip_frame(&mut app, &ctx, vec![button(to, false)]);
+        let moved = pip_frame(&mut app, &ctx, vec![]).unwrap();
+        assert!(
+            (moved.left() - start.left() - 200.0).abs() < 1.0,
+            "{moved:?}"
+        );
+        assert!((moved.top() - start.top() + 150.0).abs() < 1.0, "{moved:?}");
+        assert!(
+            !app.actions.contains(&Action::ReturnToCall),
+            "a drag is not a click"
+        );
+
+        // A click, with no drag, goes back to the call.
+        let at = egui::pos2(moved.center().x, moved.top() + 30.0);
+        pip_frame(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
+        pip_frame(&mut app, &ctx, vec![button(at, true)]);
+        pip_frame(&mut app, &ctx, vec![button(at, false)]);
+        assert!(app.actions.contains(&Action::ReturnToCall));
     }
 
     /// A group member's picture stays on their tile while their video runs, and goes when it
