@@ -357,10 +357,18 @@ fn destination_button(
     });
     if ui.is_rect_visible(plate) {
         let hovered = response.hovered() || response.has_focus();
-        if lit {
-            widgets::highlight_card(ui, palette, plate, palette.surface_active);
-        } else if hovered {
-            widgets::highlight_card(ui, palette, plate, palette.surface_hover);
+        // A round plate, as WhatsApp's rail has; a vibrant theme keeps
+        // its own tinted card.
+        let ground = lit
+            .then_some(palette.surface_active)
+            .or_else(|| hovered.then_some(palette.surface_hover));
+        if let Some(color) = ground {
+            if palette.vibrant() {
+                widgets::highlight_card(ui, palette, plate, color);
+            } else {
+                ui.painter()
+                    .circle_filled(plate.center(), PLATE / 2.0, color);
+            }
         }
         let tint = if lit || hovered {
             palette.text

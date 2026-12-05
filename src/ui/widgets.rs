@@ -1024,7 +1024,7 @@ pub fn search_field(
     hint: &str,
     width: f32,
 ) -> egui::Response {
-    let height = 34.0;
+    let height = 40.0;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let has_focus = ui.memory(|memory| memory.has_focus(id));
     // Over a vibrant window's material, a tint that lets it show through.
@@ -2707,8 +2707,9 @@ mod tests {
         assert_eq!(fingerprint, WHATSAPP_BUBBLES);
     }
 
-    /// The fingerprint [`whatsapp_bubbles_are_unchanged`] recorded.
-    const WHATSAPP_BUBBLES: u64 = 0x179b_3424_7615_2b9a;
+    /// The fingerprint [`whatsapp_bubbles_are_unchanged`] recorded, taken
+    /// again when the built-in palettes moved to WhatsApp's current colours.
+    const WHATSAPP_BUBBLES: u64 = 0x468b_dd2a_40f1_4479;
 
     /// Every shape-checking test below draws into this view.
     const SCREEN: egui::Rangef = egui::Rangef {

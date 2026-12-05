@@ -815,12 +815,12 @@ fn starred_row(
         ui,
         pos2(
             rect.left() + 16.0,
-            rect.top() + 14.0 - name_line.size().y / 2.0,
+            rect.top() + 16.0 - name_line.size().y / 2.0,
         ),
         palette.text,
     );
     ui.painter().text(
-        pos2(rect.right() - 16.0, rect.top() + 14.0),
+        pos2(rect.right() - 16.0, rect.top() + 16.0),
         egui::Align2::RIGHT_CENTER,
         when,
         theme::regular(11.5),
@@ -1378,7 +1378,7 @@ fn hit_row(app: &mut App, ui: &mut egui::Ui, hit: &Message) {
             theme::regular(11.5),
             palette.dim,
         );
-        let name_top = rect.top() + 14.0;
+        let name_top = rect.top() + 16.0;
         ui.painter().galley(
             pos2(right - stamp_galley.size().x, name_top + 1.0),
             stamp_galley.clone(),
@@ -1388,7 +1388,7 @@ fn hit_row(app: &mut App, ui: &mut egui::Ui, hit: &Message) {
         let name = widgets::line(ui, &title, theme::medium(14.5), palette.text, name_width, 1);
         name.paint(ui, pos2(left, name_top), palette.text);
         // Show the sender for group messages.
-        let line_y = rect.top() + 38.0;
+        let line_y = rect.top() + 40.0;
         let mut x = left;
         if hit.from_me {
             let who = widgets::line(
@@ -1558,7 +1558,7 @@ fn person_row(
             rect.right() - 14.0 - left,
             1,
         );
-        name_line.paint(ui, pos2(left, rect.top() + 14.0), palette.text);
+        name_line.paint(ui, pos2(left, rect.top() + 16.0), palette.text);
         if let Some(detail) = detail {
             let phone_line = widgets::line(
                 ui,
@@ -1568,7 +1568,7 @@ fn person_row(
                 rect.right() - 14.0 - left,
                 1,
             );
-            phone_line.paint(ui, pos2(left, rect.top() + 38.0), palette.dim);
+            phone_line.paint(ui, pos2(left, rect.top() + 40.0), palette.dim);
         }
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -1640,7 +1640,7 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
         let stamp_galley = ui
             .painter()
             .layout_no_wrap(stamp, theme::regular(11.5), stamp_color);
-        let name_top = rect.top() + 14.0;
+        let name_top = rect.top() + 16.0;
         ui.painter().galley(
             pos2(right - stamp_galley.size().x, name_top + 1.0),
             stamp_galley.clone(),
@@ -1657,7 +1657,7 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
 
         // Leave room for badges beside the latest-message preview.
         let mut badge_right = right;
-        let line_y = rect.top() + 38.0;
+        let line_y = rect.top() + 40.0;
         if unread {
             let width = widgets::unread_indicator(
                 ui,

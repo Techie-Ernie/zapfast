@@ -736,6 +736,17 @@ fn controls(ui: &mut egui::Ui, app: &mut App, call: &CallUpdate, palette: &Palet
     {
         ui.spacing_mut().item_spacing.x = CONTROL_GAP;
         let width = buttons * CONTROL + (buttons - 1.0) * CONTROL_GAP;
+        // The buttons sit on one rounded dock, as WhatsApp's do, so they
+        // read over any picture.
+        let dock = Rect::from_center_size(
+            ui.max_rect().center(),
+            vec2(width + 2.0 * CONTROL_GAP, CONTROL + 20.0),
+        );
+        ui.painter().rect_filled(
+            dock,
+            CornerRadius::same((CONTROL / 2.0) as u8 + 10),
+            palette.panel.gamma_multiply(0.92),
+        );
         ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
 
         // The engine's own mute, which also tells the peer.
