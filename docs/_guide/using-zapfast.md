@@ -984,8 +984,9 @@ it guessed at.
 leaves the chat list, search, and the unread count, and never raises a
 notification. The lock syncs with your phone and other linked devices.
 
-Choose **Locked** in the rail on the left, above **Settings**, and type your
-local code to open
+While any chat is locked, a **Locked chats** row heads the chat list (under
+the **All** filter). Choose it, or **Locked** in the rail on the left, above
+**Settings**, and type your local code to open
 them; the first time, ZapFast offers to set one up. The code is separate from
 your phone's and adds no encryption beyond the encrypted message archive.
 Leaving the tab, changing the code, or closing the window hides them again.

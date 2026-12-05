@@ -926,6 +926,9 @@ fn starred_row(
     }
 }
 
+/// The locked-chats row is slimmer than a chat: it has no preview line.
+const LOCKED_ROW_HEIGHT: f32 = 52.0;
+
 fn list(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     // Taken here so a send seen while the list is hidden cannot move it later.
@@ -947,6 +950,16 @@ fn list(app: &mut App, ui: &mut egui::Ui) {
     if !app.search.trim().is_empty() {
         results(app, ui);
         return;
+    }
+    // As the phone has it, the way into the locked folder heads the full
+    // list. It sits above the scroll area, so row offsets are unaffected.
+    if !app.show_archived
+        && app.chat_filter == ChatFilter::All
+        && app.label_filter.is_none()
+        && app.locked_count() > 0
+    {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        locked_entry(app, ui);
     }
     let chats: Vec<Chat> = app.visible_chats().into_iter().cloned().collect();
     if chats.is_empty() {
@@ -1103,44 +1116,49 @@ pub(crate) fn list_offset_id() -> egui::Id {
     egui::Id::unique("chat-list-offset")
 }
 
-/// The row the secret code reveals: the only thing the search then shows.
+/// The way into the locked folder: above the full list while chats are
+/// locked, and the only thing a search for the secret code shows. It names
+/// no chat and says nothing of how many there are.
 fn locked_entry(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
-    let count = app.locked_count();
+    let label = crate::i18n::gettext(app.locale, "Locked chats");
     let (rect, response) = ui.allocate_exact_size(
-        vec2(ui.available_width(), theme::ROW_HEIGHT),
+        vec2(ui.available_width(), LOCKED_ROW_HEIGHT),
         Sense::click(),
     );
+    theme::reveal_focus(&response);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &label));
     if ui.is_rect_visible(rect) {
         if response.hovered() {
             widgets::row_highlight(ui, &palette, rect, palette.surface_hover);
         }
+        // The lock stands in the avatars' column, the words in the names'.
         let icon_rect =
-            Rect::from_center_size(pos2(rect.left() + 38.0, rect.center().y), Vec2::splat(22.0));
-        Icon::LockOpen
-            .image(palette.accent, 22.0)
+            Rect::from_center_size(pos2(rect.left() + 38.0, rect.center().y), Vec2::splat(20.0));
+        Icon::Lock
+            .image(palette.accent, 20.0)
             .paint_at(ui, icon_rect);
         ui.painter().text(
             pos2(rect.left() + 76.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
-            crate::i18n::gettext(app.locale, "Locked chats"),
+            label.as_ref(),
             theme::medium(14.5),
             palette.text,
         );
-        ui.painter().text(
-            pos2(rect.right() - 16.0, rect.center().y),
-            egui::Align2::RIGHT_CENTER,
-            count.to_string(),
-            theme::regular(12.5),
-            palette.accent,
-        );
     }
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(locked_row_id(), response.rect));
     if response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
     {
         app.actions.push(Action::OpenLockedFolder);
     }
+}
+
+/// Where the full list's locked-chats row was drawn.
+fn locked_row_id() -> egui::Id {
+    egui::Id::unique("chat-list-locked")
 }
 
 /// The authenticated folder, including archived chats and local title search.
@@ -3309,5 +3327,47 @@ mod tests {
         let center = compact_badge_center(avatar);
         assert!(center.x + width / 2.0 <= rail.right(), "{width} too wide");
         assert!(center.y - 10.0 >= rail.top(), "the badge fits its cell");
+    }
+
+    #[test]
+    fn locked_chats_head_the_full_list_and_ask_for_the_code() {
+        let (_directory, mut app, _ids, ctx) = rail_app(3);
+        let drawn = |app: &mut App, ctx: &egui::Context, events: Vec<egui::Event>| {
+            ctx.data_mut(|data| data.remove::<Rect>(locked_row_id()));
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(360.0, 500.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| list(app, ui),
+            );
+            output.textures_delta.clear();
+            ctx.data(|data| data.get_temp::<Rect>(locked_row_id()))
+        };
+        assert_eq!(drawn(&mut app, &ctx, vec![]), None, "nothing is locked");
+
+        app.chats[0].locked = true;
+        let row = drawn(&mut app, &ctx, vec![]).expect("a locked chat offers the folder");
+        let click = |pressed| egui::Event::PointerButton {
+            pos: row.center(),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        drawn(
+            &mut app,
+            &ctx,
+            vec![egui::Event::PointerMoved(row.center())],
+        );
+        drawn(&mut app, &ctx, vec![click(true)]);
+        drawn(&mut app, &ctx, vec![click(false)]);
+        assert!(app.actions.contains(&Action::OpenLockedFolder));
+
+        app.show_archived = true;
+        assert_eq!(drawn(&mut app, &ctx, vec![]), None, "not in the archive");
+        app.show_archived = false;
+        app.chat_filter = ChatFilter::Unread;
+        assert_eq!(drawn(&mut app, &ctx, vec![]), None, "not under a filter");
     }
 }
