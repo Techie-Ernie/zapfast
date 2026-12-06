@@ -60,6 +60,9 @@ https://github.com/user-attachments/assets/2bf86b54-45fc-4add-8de7-c426c3cdad9b
 
 ## Install
 
+**This is a modified copy.** To install it, follow [FORK.md](FORK.md). The
+options below install the original ZapFast.
+
 | Platform | Installation |
 |---|---|
 | **macOS** | `brew install --cask crmne/tap/zapfast`, or [download the Mac app](https://zapfast.rocks/download/#macos). |
